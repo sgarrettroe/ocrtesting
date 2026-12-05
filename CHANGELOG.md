@@ -9,7 +9,12 @@ a breaking change bumps the minor version).
 
 ## [Unreleased]
 
-## [v0.14.0] - 2026-09-23
+### Fixed
+- **Default tag version** Change fallback tag value to 0.0.0
+
+- **CHANGELOG.md style** Remove "v" in previous changelog entry.
+
+## [0.14.0] - 2026-09-23
 
 ### Added
 

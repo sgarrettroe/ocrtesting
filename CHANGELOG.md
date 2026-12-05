@@ -14,6 +14,11 @@ a breaking change bumps the minor version).
 
 - **CHANGELOG.md style** Remove "v" in previous changelog entry.
 
+- **Added the two example files that `splitter.rst` downloads link to.**
+  `docs/source/_extra/splitter/examples/assessments_2026-04-27.yaml` and
+  `qrcode_assessment_template.tex` did not exist, so both `:download:`
+  links in the Assessment Splitter doc page 404'd.
+
 ## [0.14.0] - 2026-09-23
 
 ### Added

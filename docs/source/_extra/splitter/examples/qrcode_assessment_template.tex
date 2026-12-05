@@ -1,0 +1,74 @@
+% The default qbank template. This is latex code with template
+% replacement using @<var> notation.
+%
+% provide the following variables to the template with @<var>:
+%
+%    library: the qbank library, e.g., general_chemistry
+%    unit_name: the name of the unit, e.g. U00
+%    printanswers: PRINT_ANSWERS or NO_PRINT_ANSWERS
+%    gradingnotes: GRADING_NOTES or NO_GRADING_NOTES
+%    retrieval: question text
+%    retrieval_slos: slo text
+%    comprehension: question text
+%    comprehension_slos: slo text
+%    analysis: question text
+%    analysis_slos: slo text
+%    knowledge_utilization: question text
+%    knowledge_utilization_slos: slo text
+
+\documentclass[10pt]{exam}
+\usepackage{datetime2}
+\usepackage{qrcode}
+@input_statements
+@print_answers
+@grading_notes
+
+%
+% QR code size — adjust this single macro to resize all three codes.
+%
+\newlength{\qrsize}
+\setlength{\qrsize}{1cm}
+
+%
+% Convenience macro so the same QR content is written only once.
+% Change \qrcontent if the encoded string needs to differ from @{display_name}.
+%
+\newcommand{\qrcontent}{@{display_name}}
+\newcommand{\theqr}{\qrcode[height=\qrsize,level=H]{\qrcontent}}
+
+%
+% Set up the page format headers and footers.
+%
+% QR placement:
+%   top-right  → right slot of firstpageheader / runningheader
+%   bottom-left → left slot of firstpagefooter / runningfooter
+%   bottom-right → right slot of firstpagefooter / runningfooter
+%
+% The name/ID fields sit above the top-right QR code using \shortstack.
+% The tiny text ID sits beside the bottom-left QR.
+%
+\firstpageheader{@course\\ \Large\textbf{@{display_name}}\quad\theqr}{}
+  {\shortstack[r]{Name:\uline{\hspace{6cm}} Peoplesoft:\uline{\hspace{3cm}}}}
+\runningheader{@course\\ {\Large\textbf{@{display_name}}}}{}
+  {\shortstack[r]{\theqr\qquad\qquad Name:\uline{\hspace{6cm}} Peoplesoft:\uline{\hspace{3cm}}}}
+
+\firstpagefooter
+  {\theqr\quad\tiny{}@{unit_name}@{attempt}\textunderscore{}v@{version} \today}
+  {}
+  {\tiny{}@{seed}\quad\theqr}
+\runningfooter
+  {\theqr\quad\tiny{}@{unit_name}\textunderscore{}v@{version} \today}
+  {}
+  {\tiny{}@{seed}\quad\theqr}
+
+\begin{document}
+
+@information
+
+\begin{questions}
+
+  @the_questions
+
+\end{questions}
+
+\end{document}

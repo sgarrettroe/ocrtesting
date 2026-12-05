@@ -1,0 +1,106 @@
+% The default qbank template. This is latex code with template
+% replacement using @<var> notation.
+%
+% provide the following variables to the template with @<var>:
+%
+%    library: the qbank library, e.g., general_chemistry
+%    unit_name: the name of the unit, e.g. U00
+%    printanswers: PRINT_ANSWERS or NO_PRINT_ANSWERS
+%    gradingnotes: GRADING_NOTES or NO_GRADING_NOTES
+%    retrieval: question text
+%    retrieval_slos: slo text
+%    comprehension: question text
+%    comprehension_slos: slo text
+%    analysis: question text
+%    analysis_slos: slo text
+%    knowledge_utilization: question text
+%    knowledge_utilization_slos: slo text
+
+\documentclass[10pt]{exam}
+\usepackage{datetime2}
+\usepackage{qrcode}
+\usepackage{tikz}
+@input_statements
+@print_answers
+@grading_notes
+
+%
+% QR code size — adjust this single macro to resize all three codes.
+%
+\newlength{\qrsize}
+\setlength{\qrsize}{1cm}
+
+%
+% Convenience macro so the same QR content is written only once.
+% Change \qrcontent if the encoded string needs to differ from @{display_name}.
+%
+\newcommand{\qrcontent}{@{display_name}}
+\newcommand{\theqr}{\qrcode[height=\qrsize,level=H]{\qrcontent}}
+
+%
+% Section bubbles — THIS TEMPLATE ONLY (not the shared template).
+% Placed beneath the Name/Peoplesoft fill-in lines, top-right header,
+% first page only (firstpageheader, not runningheader), so it appears
+% exactly once per student packet regardless of whether this assessment
+% itself spans more than one page (e.g. front/back).
+%
+% Students fill the bubble completely for their section (Scantron-style),
+% rather than marking a checkmark or X inside a square — a fully filled
+% shape gives a much stronger, more unambiguous darkness signal for
+% automated detection than searching for a specific mark shape.
+%
+% \bubblediameter / \bubblestroke control size (10-14pt diameter) and
+% stroke width (0.75-1pt), per spec. The number and order of \bubble...
+% label pairs in \sectionbubbles must match the `sections` list in the
+% YAML config, left-to-right — this is a manual edit, done only when the
+% set of sections changes.
+%
+\newlength{\bubblediameter}
+\setlength{\bubblediameter}{12pt}
+\newlength{\bubblestroke}
+\setlength{\bubblestroke}{0.8pt}
+\newcommand{\bubble}{%
+  \tikz[baseline=-0.6ex]{\draw[line width=\bubblestroke]
+    (0,0) circle (0.5\bubblediameter);}%
+}
+\newcommand{\sectionbubbles}{%
+  Section:\quad \bubble\ 11\,am \qquad \bubble\ 4\,pm%
+}
+
+%
+% Set up the page format headers and footers.
+%
+% QR placement:
+%   top-right  → right slot of firstpageheader / runningheader
+%   bottom-left → left slot of firstpagefooter / runningfooter
+%   bottom-right → right slot of firstpagefooter / runningfooter
+%
+% The name/ID fields sit above the top-right QR code using \shortstack.
+% The tiny text ID sits beside the bottom-left QR.
+% The section bubbles sit below the name/ID fields, first page only.
+%
+\firstpageheader{@course\\ \Large\textbf{@{display_name}}\quad\theqr}{}
+  {\raisebox{-6pt}{\shortstack[r]{Name:\uline{\hspace{6cm}} Peoplesoft:\uline{\hspace{3cm}}\\[6pt]\sectionbubbles}}}
+\runningheader{@course\\ {\Large\textbf{@{display_name}}}\quad\theqr}{}
+  {Name:\uline{\hspace{6cm}} Peoplesoft:\uline{\hspace{3cm}}}
+
+\firstpagefooter
+  {\theqr\quad\tiny{}@{unit_name}@{attempt}\textunderscore{}v@{version} \today}
+  {}
+  {\tiny{}@{seed}\quad\theqr}
+\runningfooter
+  {\theqr\quad\tiny{}@{unit_name}\textunderscore{}v@{version} \today}
+  {}
+  {\tiny{}@{seed}\quad\theqr}
+
+\begin{document}
+
+@information
+
+\begin{questions}
+
+  @the_questions
+
+\end{questions}
+
+\end{document}

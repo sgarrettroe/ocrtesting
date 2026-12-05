@@ -9,6 +9,17 @@ a breaking change bumps the minor version).
 
 ## [Unreleased]
 
+### Added
+- **Added `5.1a_template.tex`, the first assessment-template with class
+  section bubbles (Phase 1 of the section-splitting feature).** A
+  dedicated template, separate from the shared `qrcode_assessment_template.tex`,
+  used only for the always-first assessment in a student packet. Adds two
+  filled-circle "bubbles" (12pt diameter, 0.8pt stroke) beneath the
+  Name/Peoplesoft fields, first page only, for students to mark their
+  class section (11am / 4pm). A fully filled bubble gives a much stronger
+  darkness signal for later automated detection than a checkmark or X
+  would. Confirmed working with real content against production margins.
+
 ### Fixed
 - **Default tag version** Change fallback tag value to 0.0.0
 
@@ -18,6 +29,11 @@ a breaking change bumps the minor version).
   `docs/source/_extra/splitter/examples/assessments_2026-04-27.yaml` and
   `qrcode_assessment_template.tex` did not exist, so both `:download:`
   links in the Assessment Splitter doc page 404'd.
+
+- **Fixed QR code position drift between page 1 and subsequent pages, in
+  both `qrcode_assessment_template.tex` and the new `5.1a_template.tex`.**
+  The QR had been moved to a different header slot on page 2+, putting it
+  in a visually different spot than page 1.
 
 ## [0.14.0] - 2026-09-23
 

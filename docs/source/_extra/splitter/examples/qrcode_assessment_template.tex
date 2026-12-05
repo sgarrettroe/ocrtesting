@@ -44,13 +44,10 @@
 %   bottom-left → left slot of firstpagefooter / runningfooter
 %   bottom-right → right slot of firstpagefooter / runningfooter
 %
-% The name/ID fields sit above the top-right QR code using \shortstack.
-% The tiny text ID sits beside the bottom-left QR.
-%
 \firstpageheader{@course\\ \Large\textbf{@{display_name}}\quad\theqr}{}
-  {\shortstack[r]{Name:\uline{\hspace{6cm}} Peoplesoft:\uline{\hspace{3cm}}}}
-\runningheader{@course\\ {\Large\textbf{@{display_name}}}}{}
-  {\shortstack[r]{\theqr\qquad\qquad Name:\uline{\hspace{6cm}} Peoplesoft:\uline{\hspace{3cm}}}}
+  {Name:\uline{\hspace{6cm}} Peoplesoft:\uline{\hspace{3cm}}}
+\runningheader{@course\\ {\Large\textbf{@{display_name}}} \quad\theqr}{}
+  {Name:\uline{\hspace{6cm}} Peoplesoft:\uline{\hspace{3cm}}}
 
 \firstpagefooter
   {\theqr\quad\tiny{}@{unit_name}@{attempt}\textunderscore{}v@{version} \today}

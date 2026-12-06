@@ -20,6 +20,18 @@ a breaking change bumps the minor version).
   darkness signal for later automated detection than a checkmark or X
   would. Confirmed working with real content against production margins.
 
+- **Added optional `sections` config key to the Assessment Splitter app
+  (Phase 2 of the section-splitting feature).** A YAML config can now
+  list class-section labels (`sections: ['11am', '4pm']`), order
+  significant — it matches the physical left-to-right order of the
+  section bubbles on the printed page. Presence of the key is the sole
+  toggle for the feature: absent or explicit `null` behaves exactly as
+  before, with zero regression (confirmed against the real example
+  config file, not just synthetic tests). Validated as a non-empty list
+  with no duplicate labels after normalization. Detection, validation,
+  and output changes that actually use this config come in later phases
+  — this only parses and previews it.
+
 ### Fixed
 - **Default tag version** Change fallback tag value to 0.0.0
 

@@ -388,7 +388,10 @@
 <script>
 pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 
-let configData = null;      // { sequence: [...], uniqueIds: [...], pageCounts: {id: n} }
+let configData = null;      // { sequence: [...], uniqueIds: [...], pageCounts: {id: n},
+                             //   sections: [...] | null }  — sections is null unless the
+                             //   YAML config has a `sections` key; its presence is the
+                             //   sole toggle for class-section splitting (added later)
 let pdfBytes = null;
 let pdfFileName = '';
 let pageAssignments = [];   // index = page (0-based), value = id string or null
@@ -440,7 +443,33 @@ function loadConfig(file) {
       const normToDisplay = {};
       uniqueIds.forEach(id => { normToDisplay[normalizeId(id)] = id; });
 
-      configData = { sequence, pageCounts, uniqueIds, normToDisplay };
+      // Optional `sections` key turns on class-section splitting. Its mere
+      // presence is the sole toggle: absent (or null) → sections stays null
+      // and every downstream step behaves exactly as it does today, with
+      // zero regression. Order of the list matches the physical left-to-right
+      // order of the section bubbles on the printed page, since detection
+      // (added in a later phase) maps bubble position -> label positionally,
+      // the same way the QR-matching above maps normalized text -> display id.
+      let sections = null;
+      if (raw.sections !== undefined && raw.sections !== null) {
+        if (!Array.isArray(raw.sections) || raw.sections.length === 0) {
+          throw new Error('If present, "sections" must be a non-empty list of section labels');
+        }
+        sections = raw.sections.map(s => String(s).trim());
+        if (sections.some(s => s.length === 0)) {
+          throw new Error('"sections" entries cannot be empty strings');
+        }
+        const seenNorm = new Set();
+        for (const s of sections) {
+          const n = normalizeId(s);
+          if (seenNorm.has(n)) {
+            throw new Error(`Duplicate section label (after normalization): "${s}"`);
+          }
+          seenNorm.add(n);
+        }
+      }
+
+      configData = { sequence, pageCounts, uniqueIds, normToDisplay, sections };
 
       renderConfigPreview(file.name);
       setStepDone(1);
@@ -469,7 +498,13 @@ function renderConfigPreview(fname) {
       seen[id] = true;
     }
   });
-  html += `</div><p style="margin-top:6px;font-size:0.76rem;color:var(--text-dim)">Highlighted = multi-page assessment</p></div>`;
+  html += `</div><p style="margin-top:6px;font-size:0.76rem;color:var(--text-dim)">Highlighted = multi-page assessment</p>`;
+  if (configData.sections) {
+    html += `<p style="margin-top:8px;font-size:0.8rem;color:var(--accent)">
+      <strong>Class sections enabled:</strong> ${configData.sections.join(', ')}
+      — every student packet must be marked with exactly one section.</p>`;
+  }
+  html += `</div>`;
   el.innerHTML = html;
   el.style.display = 'block';
 }

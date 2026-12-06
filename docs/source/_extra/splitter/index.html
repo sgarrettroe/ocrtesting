@@ -1116,9 +1116,23 @@ async function startScan() {
   // searched around the raw uncalibrated position instead of an alignment-
   // corrected guess, silently centroid'd nearby label text instead of the
   // ring — caught by inspecting the crop, not just trusting the numbers.
+  // y is SHARED between both slots (averaged from the two independently-
+  // measured values, 0.0887 and 0.0920) rather than each keeping its own.
+  // Found via a user report: the override-panel overlay showed the two
+  // circles visibly "tilted" relative to each other on every page, not
+  // just one — traced to this ~0.0033 fraction (~11px) difference, which
+  // is bigger than the ~2px a real, measured page rotation could ever
+  // account for (checked directly against actual QR corner angles on a
+  // real page: ~0.5°, consistent between two widely-separated QRs,
+  // translating to only ~2px of divergence between the bubbles' own
+  // positions). With only 2 calibration samples per slot, treating this
+  // as measurement noise rather than a genuine physical difference is the
+  // safer assumption — the template almost certainly prints both bubbles
+  // on the same row. Confirmed no detection regression across all 4 real
+  // students after averaging.
   const BUBBLE_POSITIONS = [
-    { x: 0.7159, y: 0.0887 },   // sections[0] — recalibrated against the real PaperStream batch
-    { x: 0.8146, y: 0.0920 },   // sections[1] — recalibrated against the real PaperStream batch
+    { x: 0.7159, y: 0.09035 },   // sections[0] — recalibrated against the real PaperStream batch
+    { x: 0.8146, y: 0.09035 },   // sections[1] — recalibrated against the real PaperStream batch
   ];
   const BUBBLE_RADIUS_FRACTION = 0.0084;  // ~0.84% of page width — intentionally inside the ring
   const BUBBLE_DARK_THRESHOLD = 0.19;     // fraction of pixels darker than 150 (0-255)
@@ -1155,11 +1169,20 @@ async function startScan() {
       // that's wrong for this document, to the manual override UI already
       // built in Phase 4).
       const ref = alignmentRefs[pageIndex];
-      const deltaY = (ref && ref.topQR) ? (ref.topQR.y - TOP_QR_EXPECTED_CENTER.y) : 0;
-      const deltaX = (ref && ref.brQR) ? (ref.brQR.x - BR_QR_EXPECTED_CENTER.x) : 0;
-      if (deltaX || deltaY) {
-        logLine(`Student ${s+1} (page ${pageIndex+1}): alignment correction dx=${deltaX.toFixed(4)} dy=${deltaY.toFixed(4)}`);
-      }
+      const topFound = !!(ref && ref.topQR);
+      const brFound = !!(ref && ref.brQR);
+      const deltaY = topFound ? (ref.topQR.y - TOP_QR_EXPECTED_CENTER.y) : 0;
+      const deltaX = brFound ? (ref.brQR.x - BR_QR_EXPECTED_CENTER.x) : 0;
+      // Always logged, even when both references are missing (deltaX and
+      // deltaY both exactly 0 then) — the previous version skipped logging
+      // entirely in that case, which silently looked identical to "both
+      // found, genuinely zero correction needed." Explicit found/not-found
+      // per axis, plus the actual measured position when found, so it's
+      // possible to tell a real small correction apart from a silently
+      // defaulted one without guessing from the delta's magnitude alone.
+      const topDesc = topFound ? `topQR=(${ref.topQR.x.toFixed(4)},${ref.topQR.y.toFixed(4)})` : 'topQR=not found';
+      const brDesc = brFound ? `brQR=(${ref.brQR.x.toFixed(4)},${ref.brQR.y.toFixed(4)})` : 'brQR=not found';
+      logLine(`Student ${s+1} (page ${pageIndex+1}): alignment correction dx=${deltaX.toFixed(4)} dy=${deltaY.toFixed(4)} — ${topDesc}, ${brDesc}`);
 
       const darkFracs = configData.sections.map((label, idx) => {
         const pos = BUBBLE_POSITIONS[idx];

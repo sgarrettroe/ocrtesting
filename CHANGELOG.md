@@ -141,6 +141,22 @@ a breaking change bumps the minor version).
   0.000 dark-fraction (would misclassify as unmarked); with correction,
   0.988 every time.
 
+- **Fixed a ~11px "tilt" between the two section-bubble overlay
+  circles**, present on every page's override thumbnail. The two
+  bubble positions were calibrated independently (2 samples each) and
+  ended up with slightly different Y values; measuring actual page
+  rotation directly showed it could only account for ~2px of
+  divergence, far less than the ~11px gap — so the two slots' Y is now
+  averaged to a shared value. Confirmed no detection regression across
+  all 4 real students.
+
+- **Made the alignment-correction log explicit about which reference
+  QR(s) were actually found**, instead of just showing a `dx`/`dy` that
+  looked identical whether a small genuine correction was computed or a
+  missing reference silently defaulted to zero. Also fixed: the log
+  previously skipped entirely when both deltas were zero, so "both
+  references missing" produced no output at all.
+
 - **Refined the QR fallback region order to `UC, LL, LR, UR, full`,
   dropping `UL` entirely.** `UL` was never a separate QR instance — just
   the same physical top QR as `UC`, re-cropped at strictly worse

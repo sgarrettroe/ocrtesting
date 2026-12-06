@@ -114,6 +114,12 @@ a breaking change bumps the minor version).
   The QR had been moved to a different header slot on page 2+, putting it
   in a visually different spot than page 1.
 
+- **Fixed override-panel thumbnails being too small to actually read.**
+  Both the QR-override and section-override thumbnails were shrunk
+  full-page images; now each crops to just the relevant corner instead
+  — top-left for the assessment ID/QR, top-right for the Section
+  bubbles — rendered larger and legibly through a shared display width.
+
 ## [0.14.0] - 2026-09-23
 
 ### Added

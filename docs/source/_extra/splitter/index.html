@@ -235,7 +235,11 @@
   }
   .override-item:last-child { border-bottom: none; }
   .thumb-wrap {
-    width: 70px; height: 90px; flex-shrink: 0;
+    /* Sized for a cropped header-strip thumbnail (wide, short) rather than
+       a shrunk full page (tall, narrow) — the crop shows just the
+       assessment-ID/QR corner or the Section: bubbles corner, enlarged
+       enough to actually read. */
+    width: 260px; height: 64px; flex-shrink: 0;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 4px;
@@ -602,6 +606,10 @@ async function startScan() {
   // resolution so jsQR can read the top QR reliably. UC is shallow (~25% of
   // page height) so even a 2x bump is cheap.
   const UC_SCALE = 2.4;
+  // Shared display width for override-panel thumbnails (both the QR
+  // top-left crop and the section top-right crop below), so they render
+  // at a consistent, legible scale rather than each picking its own.
+  const THUMB_DISPLAY_WIDTH = 260;
   const offscreen = document.createElement('canvas');
   const ctx = offscreen.getContext('2d');
   // Separate canvas for the high-res UC render
@@ -726,12 +734,17 @@ async function startScan() {
     } else {
       pageAssignments[i] = null;
       logLine(`Page ${i+1}: ⚠ QR not detected`);
-      // Store small thumb for override UI
+      // Thumbnail cropped to the top-LEFT corner (course/title/QR live
+      // there — see the firstpageheader/runningheader left slot) rather
+      // than shrinking the whole page, which made the ID illegible at
+      // override-panel size. THUMB_DISPLAY_WIDTH is shared with the
+      // section-override thumbnail below so both render at the same scale.
       const tc = document.createElement('canvas');
-      const tr = 0.25;
-      tc.width = Math.round(W * tr);
-      tc.height = Math.round(H * tr);
-      tc.getContext('2d').drawImage(offscreen, 0, 0, tc.width, tc.height);
+      const cropW = Math.round(W * 0.52);
+      const cropH = Math.round(H * 0.085);
+      tc.width = THUMB_DISPLAY_WIDTH;
+      tc.height = Math.round(THUMB_DISPLAY_WIDTH * cropH / cropW);
+      tc.getContext('2d').drawImage(offscreen, 0, 0, cropW, cropH, 0, 0, tc.width, tc.height);
       thumbs[i] = tc;
     }
   }
@@ -849,15 +862,19 @@ async function startScan() {
         packetSections[s] = null;
         const reason = marked.length === 0 ? 'no section mark detected' : 'multiple section marks detected';
         logLine(`Student ${s+1} (page ${pageIndex+1}): ⚠ ${reason} (fill: ${fillSummary}) — needs manual override`);
-        // Small thumbnail of the whole packet-page-1 header area, for the override UI
+        // Thumbnail cropped to the top-RIGHT corner (Name/Peoplesoft +
+        // Section: bubbles live there — the header's right slot) rather
+        // than the full-width header band, which made the bubbles too
+        // small to read at override-panel size. bubbleCanvas is already
+        // rendered at BUBBLE_RENDER_SCALE (300/72, much higher than the
+        // main page SCALE), so this crop has plenty of source detail.
         const tc = document.createElement('canvas');
-        const tr = 0.3;
-        tc.width = Math.round(bubbleCanvas.width * tr);
-        tc.height = Math.round(bubbleCanvas.height * tr * 0.15); // header band only
-        tc.getContext('2d').drawImage(
-          bubbleCanvas, 0, 0, bubbleCanvas.width, bubbleCanvas.height * 0.15,
-          0, 0, tc.width, tc.height
-        );
+        const cropX = Math.round(bubbleCanvas.width * 0.52);
+        const cropW = bubbleCanvas.width - cropX;
+        const cropH = Math.round(bubbleCanvas.height * 0.085);
+        tc.width = THUMB_DISPLAY_WIDTH;
+        tc.height = Math.round(THUMB_DISPLAY_WIDTH * cropH / cropW);
+        tc.getContext('2d').drawImage(bubbleCanvas, cropX, 0, cropW, cropH, 0, 0, tc.width, tc.height);
         sectionThumbs[s] = tc;
       }
     }

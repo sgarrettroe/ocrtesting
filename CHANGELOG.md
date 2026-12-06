@@ -141,6 +141,16 @@ a breaking change bumps the minor version).
   0.000 dark-fraction (would misclassify as unmarked); with correction,
   0.988 every time.
 
+- **Fixed a silent logging gap where a failed QR region attempt produced
+  no log output at all.** On a total failure, the log previously only
+  ever showed "QR not detected" with zero evidence of what was actually
+  tried — now lists all 6 regions' individual outcomes in one line.
+  Successful pages are unaffected; the log stays exactly as concise as
+  before.
+
+- **Added each packet's starting page number to the section review
+  gallery**, for cross-referencing against the original PDF.
+
 - **Added a dashed box on the QR override thumbnail showing the actual
   search extent (`UC_BOX`), not just the tight expected-position
   marker.** The tight box alone visually implied a much smaller search

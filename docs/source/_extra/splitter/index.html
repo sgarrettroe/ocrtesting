@@ -244,6 +244,7 @@
     border: 1px solid transparent;
   }
   .review-item .label { min-width: 90px; font-size: 0.82rem; font-weight: 600; }
+  .review-item .label .pg-ref { font-size: 0.72rem; font-weight: 400; color: var(--text-dim); }
   .review-item .override-select { min-width: 160px; }
   .review-row-ok {
     background: var(--accent-light);
@@ -851,20 +852,29 @@ async function startScan() {
     ];
 
     let bestRead = null;        // {raw, resolved, region, matched}
-    const allReads = [];        // for diagnostics
+    const allReads = [];        // for diagnostics (only regions that decoded something)
+    const regionOutcomes = [];  // EVERY region attempted, including total misses —
+                                 // logged in full on a total failure below, so "all
+                                 // regions tried and failed" is actually verifiable
+                                 // rather than taken on faith.
     for (const [name, getImg] of regions) {
       let img;
       try {
         img = await getImg();
       } catch (err) {
         logLine(`Page ${i+1}: region ${name} failed (${err.message})`);
+        regionOutcomes.push(`${name}: render/crop failed (${err.message})`);
         continue;
       }
       const qr = jsQR(img.data, img.width, img.height);
-      if (!qr || !qr.data || qr.data.trim() === '') continue;
+      if (!qr || !qr.data || qr.data.trim() === '') {
+        regionOutcomes.push(`${name}: no QR found`);
+        continue;
+      }
       const raw = qr.data.trim();
       const resolved = resolveId(raw);
       const matched = configData.normToDisplay[normalizeId(raw)] !== undefined;
+      regionOutcomes.push(`${name}: decoded "${raw}"${matched ? '' : ' (no config match)'}`);
       allReads.push({ raw, region: name, matched });
       // Capture the top QR's actual position for alignment correction —
       // only matters on packet-start pages (where bubble detection runs),
@@ -916,7 +926,7 @@ async function startScan() {
       logLine(`Page ${i+1}: QR [${bestRead.region}] = "${bestRead.raw}" → "${bestRead.resolved}"${tag}`);
     } else {
       pageAssignments[i] = null;
-      logLine(`Page ${i+1}: ⚠ QR not detected`);
+      logLine(`Page ${i+1}: ⚠ QR not detected — tried ${regionOutcomes.length} region(s): ${regionOutcomes.join('; ')}`);
       // Thumbnail cropped to the top-LEFT corner (course/title/QR live
       // there — see the firstpageheader/runningheader left slot) rather
       // than shrinking the whole page, which made the ID illegible at
@@ -1220,12 +1230,14 @@ function renderSectionReviewGallery(numStudents, sectionThumbs) {
       especially anything that looks borderline — and just change its
       dropdown if it is.</p>
     <div class="review-gallery-grid">`;
+  const packetSize = configData.sequence.length;
   for (let s = 0; s < numStudents; s++) {
     const sec = packetSections ? packetSections[s] : null;
     const rowClass = sec ? 'review-row-ok' : 'review-row-amb';
+    const pageIndex = s * packetSize; // 0-based absolute page index of this packet's page 1
     html += `<div class="review-item ${rowClass}" data-student="${s}">
       <div class="thumb-wrap" id="review-thumb-${s}"></div>
-      <div class="label">Student ${s+1}</div>
+      <div class="label">Student ${s+1}<br><span class="pg-ref">page ${pageIndex+1}</span></div>
       <select class="override-select" id="review-select-${s}" onchange="applySectionOverride(${s}, this.value)">
         <option value="">— select section —</option>
         ${configData.sections.map(opt => `<option value="${opt}"${opt===sec?' selected':''}>${opt}</option>`).join('')}

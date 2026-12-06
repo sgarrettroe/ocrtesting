@@ -46,6 +46,19 @@ a breaking change bumps the minor version).
   inside it. Verified by running the exact deployed code (not a
   reimplementation) against all 4 samples via a Node+canvas harness.
 
+- **Fixed a section-bubble layout fragility in `5.1a_template.tex`
+  (Phase 1 amendment): every bubble after the first had a position that
+  depended on the rendered width of every label before it.** Renaming a
+  label (e.g. `"4pm"` to `"4:00pm"`) would have silently moved that
+  bubble out from under its hardcoded detection coordinate — same root
+  cause as the earlier QR position-drift bug, now fixed the same way:
+  each bubble+label pair sits in a fixed-width slot instead of natural
+  text flow, so its position depends only on slot index, not label
+  content. `sections[0]`'s detection coordinate is unaffected and stays
+  real-scan-validated; `sections[1]`'s is a reasoned provisional
+  estimate pending confirmation against a new real scan of the updated
+  template (see `SECTION_FEATURE_PLAN.md`).
+
 ### Fixed
 - **Default tag version** Change fallback tag value to 0.0.0
 

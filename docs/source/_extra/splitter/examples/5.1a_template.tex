@@ -50,21 +50,41 @@
 % automated detection than searching for a specific mark shape.
 %
 % \bubblediameter / \bubblestroke control size (10-14pt diameter) and
-% stroke width (0.75-1pt), per spec. The number and order of \bubble...
-% label pairs in \sectionbubbles must match the `sections` list in the
-% YAML config, left-to-right — this is a manual edit, done only when the
-% set of sections changes.
+% stroke width (0.75-1pt), per spec. The number and order of \bubbleslot
+% entries in \sectionbubbles must match the `sections` list in the YAML
+% config, left-to-right — this is a manual edit, done only when the set
+% of sections changes.
+%
+% \bubbleslotwidth is the IMPORTANT part: each bubble+label pair sits in
+% a box of this FIXED width, rather than being placed by natural text
+% flow. Without this, every bubble after the first has a position that
+% depends on the rendered width of every label before it — rename "4pm"
+% to "4:00pm" and the detection app's hardcoded bubble coordinates
+% silently stop lining up with a bubble that moved. A fixed-width slot
+% makes each bubble's position depend only on its slot INDEX (a
+% constant), not on label text — the same fix, for the same reason, as
+% \headerleftwidth above forcing the QR into an identical position on
+% every page instead of trusting automatic width-fitting.
+%
+% \bubbleslotwidth must be wide enough for the longest label used, with
+% comfortable margin — current labels are short ("11 am", "4 pm"); widen
+% this if a future label set needs more room, and recalibrate the
+% detection app's bubble coordinates afterward either way (see
+% SECTION_FEATURE_PLAN.md).
 %
 \newlength{\bubblediameter}
 \setlength{\bubblediameter}{12pt}
 \newlength{\bubblestroke}
 \setlength{\bubblestroke}{0.8pt}
+\newlength{\bubbleslotwidth}
+\setlength{\bubbleslotwidth}{2.1cm}
 \newcommand{\bubble}{%
   \tikz[baseline=-0.6ex]{\draw[line width=\bubblestroke]
     (0,0) circle (0.5\bubblediameter);}%
 }
+\newcommand{\bubbleslot}[1]{\makebox[\bubbleslotwidth][l]{\bubble\ #1}}
 \newcommand{\sectionbubbles}{%
-  Section:\quad \bubble\ 11\,am \qquad \bubble\ 4\,pm%
+  Section:\quad \bubbleslot{11\,am}\bubbleslot{4\,pm}%
 }
 
 %

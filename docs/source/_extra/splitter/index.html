@@ -382,6 +382,11 @@
         </div>
       </div>
       <div class="step-body" id="step3-body">
+        <label class="debug-toggle" style="display:block;font-size:0.82rem;margin-bottom:0.6rem">
+          <input type="checkbox" id="debug-mode-toggle">
+          Debug mode — capture the actual image for every region tried on
+          any page that fails QR detection, for visual inspection
+        </label>
         <button class="btn btn-primary" id="btn-scan" disabled onclick="startScan()">Scan QR codes</button>
         <div id="scan-progress" style="display:none">
           <div class="spacer"></div>
@@ -393,6 +398,7 @@
         <div id="override-panel" style="display:none"></div>
         <div id="section-review-gallery" style="display:none"></div>
         <div id="validation-results" style="display:none"></div>
+        <div id="debug-captures" style="display:none"></div>
       </div>
     </div>
 
@@ -627,6 +633,8 @@ async function startScan() {
 
   // Scan each page
   const thumbs = {};  // page -> ImageData (for overrides)
+  const debugMode = document.getElementById('debug-mode-toggle').checked;
+  const debugCaptures = {}; // page -> [{region, dataURL, outcome}, ...], failed pages only
   // SCALE controls the page render resolution. 1.2 reads bottom QRs reliably
   // and is fast. The top header QR is borderline at this scale, so the UC
   // region uses its own higher-resolution render below.
@@ -724,6 +732,25 @@ async function startScan() {
       x: ((fx - crop.x0) / (crop.x1 - crop.x0)) * canvasW,
       y: ((fy - crop.y0) / (crop.y1 - crop.y0)) * canvasH,
     };
+  }
+  // Debug mode only: converts a region's raw ImageData (exactly what was
+  // handed to jsQR — no re-crop, no re-render) into a downscaled image for
+  // display. Regions vary hugely in size (UC is a small tight crop; UL/LL/
+  // LR/UR are quarter-page; full is the whole page), so this scales each
+  // to a fixed DISPLAY width rather than a fixed scale factor, preserving
+  // its own aspect ratio.
+  const DEBUG_THUMB_WIDTH = 260;
+  function imageDataToDebugThumb(imageData) {
+    const src = document.createElement('canvas');
+    src.width = imageData.width;
+    src.height = imageData.height;
+    src.getContext('2d').putImageData(imageData, 0, 0);
+    const scale = Math.min(1, DEBUG_THUMB_WIDTH / imageData.width);
+    const out = document.createElement('canvas');
+    out.width = Math.round(imageData.width * scale);
+    out.height = Math.round(imageData.height * scale);
+    out.getContext('2d').drawImage(src, 0, 0, out.width, out.height);
+    return out.toDataURL();
   }
   const offscreen = document.createElement('canvas');
   const ctx = offscreen.getContext('2d');
@@ -857,6 +884,14 @@ async function startScan() {
                                  // logged in full on a total failure below, so "all
                                  // regions tried and failed" is actually verifiable
                                  // rather than taken on faith.
+    // Debug mode: capture the ACTUAL image fed to jsQR for every region
+    // attempted, regardless of outcome. jsQR's own API can't tell "found
+    // but couldn't decode" apart from "found nothing" (both are a plain
+    // null return) — this is the next best thing: let a human look at
+    // exactly what jsQR saw. Held locally and only promoted to
+    // debugCaptures (kept) if this page ultimately fails — no sense
+    // keeping captures for pages that worked fine.
+    const pendingCaptures = debugMode ? [] : null;
     for (const [name, getImg] of regions) {
       let img;
       try {
@@ -867,6 +902,12 @@ async function startScan() {
         continue;
       }
       const qr = jsQR(img.data, img.width, img.height);
+      const outcome = (!qr || !qr.data || qr.data.trim() === '')
+        ? 'no QR found'
+        : `decoded "${qr.data.trim()}"${configData.normToDisplay[normalizeId(qr.data.trim())] !== undefined ? '' : ' (no config match)'}`;
+      if (debugMode) {
+        pendingCaptures.push({ region: name, outcome, dataURL: imageDataToDebugThumb(img) });
+      }
       if (!qr || !qr.data || qr.data.trim() === '') {
         regionOutcomes.push(`${name}: no QR found`);
         continue;
@@ -927,6 +968,7 @@ async function startScan() {
     } else {
       pageAssignments[i] = null;
       logLine(`Page ${i+1}: ⚠ QR not detected — tried ${regionOutcomes.length} region(s): ${regionOutcomes.join('; ')}`);
+      if (debugMode) debugCaptures[i] = pendingCaptures;
       // Thumbnail cropped to the top-LEFT corner (course/title/QR live
       // there — see the firstpageheader/runningheader left slot) rather
       // than shrinking the whole page, which made the ID illegible at
@@ -1163,10 +1205,10 @@ async function startScan() {
   document.getElementById('progress-bar').style.width = '100%';
   document.getElementById('scan-label').textContent = `Scan complete — ${totalPages} pages processed.`;
   scanDone = true;
-  renderScanResults(totalPages, numStudents, thumbs, sectionThumbs);
+  renderScanResults(totalPages, numStudents, thumbs, sectionThumbs, debugCaptures);
 }
 
-function renderScanResults(totalPages, numStudents, thumbs, sectionThumbs) {
+function renderScanResults(totalPages, numStudents, thumbs, sectionThumbs, debugCaptures) {
   const failed = pageAssignments.map((v,i) => v === null ? i : null).filter(x => x !== null);
   const unexpected = pageAssignments.map((v,i) => v !== null && !configData.uniqueIds.includes(v) ? i : null).filter(x => x !== null);
   // Section problems: only meaningful when the feature is enabled. Every packet
@@ -1217,6 +1259,38 @@ function renderScanResults(totalPages, numStudents, thumbs, sectionThumbs) {
   if (problems.length === 0 && sectionProblems.length === 0) {
     runValidation();
   }
+
+  if (debugCaptures && Object.keys(debugCaptures).length > 0) {
+    renderDebugCaptures(debugCaptures);
+  }
+}
+
+function renderDebugCaptures(debugCaptures) {
+  const el = document.getElementById('debug-captures');
+  const pages = Object.keys(debugCaptures).map(Number).sort((a,b)=>a-b);
+  let html = `<div class="review-gallery">
+    <h4 style="font-size:0.88rem;margin-bottom:0.25rem">
+      Debug: regions tried on ${pages.length} failed page(s)</h4>
+    <p style="font-size:0.78rem;color:var(--text-dim);margin-top:0;margin-bottom:0.75rem">
+      Exactly what was handed to jsQR for each region, unmodified. jsQR
+      itself can't distinguish "found a QR but couldn't decode it" from
+      "found nothing" — both just return null — so this is the most
+      direct way to judge what actually happened: is the QR even in
+      this crop? Does it look damaged, blurry, or skewed?</p>`;
+  pages.forEach(p => {
+    html += `<div style="margin-bottom:1rem">
+      <div style="font-size:0.82rem;font-weight:600;margin-bottom:0.4rem">Page ${p+1}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:0.75rem">`;
+    debugCaptures[p].forEach((cap, idx) => {
+      html += `<div style="text-align:center">
+        <img src="${cap.dataURL}" style="max-width:220px;border:1px solid var(--border);border-radius:4px;display:block">
+        <div style="font-size:0.72rem;color:var(--text-dim);margin-top:0.2rem">${cap.region}: ${cap.outcome}</div>
+      </div>`;
+    });
+    html += `</div></div>`;
+  });
+  el.innerHTML = html;
+  el.style.display = 'block';
 }
 
 function renderSectionReviewGallery(numStudents, sectionThumbs) {

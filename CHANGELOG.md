@@ -141,6 +141,15 @@ a breaking change bumps the minor version).
   0.000 dark-fraction (would misclassify as unmarked); with correction,
   0.988 every time.
 
+- **Added an opt-in debug mode** that captures and displays the actual
+  image handed to `jsQR` for every region attempted on any page that
+  fails QR detection. `jsQR`'s own API can't distinguish "found a QR but
+  couldn't decode it" from "found nothing" — both just return `null` —
+  so this is the most direct way to judge what actually happened: is
+  the QR even in this crop, and does it look damaged, blurry, or
+  skewed? Off by default, with zero effect on existing behavior when
+  unchecked.
+
 - **Fixed a silent logging gap where a failed QR region attempt produced
   no log output at all.** On a total failure, the log previously only
   ever showed "QR not detected" with zero evidence of what was actually

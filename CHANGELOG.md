@@ -141,6 +141,18 @@ a breaking change bumps the minor version).
   0.000 dark-fraction (would misclassify as unmarked); with correction,
   0.988 every time.
 
+- **Fixed a systematic rightward bias in the 4pm bubble's calibrated
+  position**, confirmed in real production use after the alignment
+  transform fix above: slot 0 landed very accurately, slot 1
+  consistently ~50% off in the same direction. Root-caused by
+  re-examining the original calibration images: both of that slot's
+  calibration samples show the adjacent "4pm" text bleeding into the
+  measurement window, pulling the computed position rightward.
+  Shifted left by one full bubble radius. Multiple students' detection
+  margins improved after the fix, not just the one originally
+  reported, which is good evidence this was a real systematic bias
+  rather than a one-page coincidence.
+
 - **Fixed a real false negative in section-bubble detection using a
   full two-point similarity transform**, correcting an earlier
   mischaracterization of this as irreducible per-sheet noise — it was a

@@ -1155,9 +1155,22 @@ async function startScan() {
   // safer assumption — the template almost certainly prints both bubbles
   // on the same row. Confirmed no detection regression across all 4 real
   // students after averaging.
+  // sections[1].x shifted left by one full radius (0.8146 -> 0.8062) after
+  // real production use with the 2-point transform (patch 22) showed a
+  // SYSTEMATIC rightward error specific to this slot — "almost all
+  // pixels inside the true bubble" for slot[0], "~50%" for slot[1],
+  // consistently in the same direction, not random per-page noise.
+  // Root-caused by re-examining the original calibration crops: both of
+  // slot[1]'s n=2 ring-centroid samples (ring2_student1_slot1.png,
+  // ring2_student4_slot1.png) show the adjacent "4pm" text bleeding into
+  // the measurement window's right edge — extra dark mass that would
+  // have pulled the computed centroid rightward, specific to this slot
+  // (slot[0]'s "11am" text sits at a different relative distance and
+  // wasn't contaminated the same way, consistent with it needing no
+  // correction here).
   const BUBBLE_POSITIONS = [
     { x: 0.7159, y: 0.09035 },   // sections[0] — recalibrated against the real PaperStream batch
-    { x: 0.8146, y: 0.09035 },   // sections[1] — recalibrated against the real PaperStream batch
+    { x: 0.8062, y: 0.09035 },   // sections[1] — nudged left 1 radius (text-contaminated calibration)
   ];
   const BUBBLE_RADIUS_FRACTION = 0.0084;  // ~0.84% of page width — intentionally inside the ring
   const BUBBLE_DARK_THRESHOLD = 0.19;     // fraction of pixels darker than 150 (0-255)

@@ -797,6 +797,7 @@ async function startScan() {
   const BUBBLE_RENDER_SCALE = 300 / 72;   // matches the real-scan calibration resolution (300dpi);
                                            // one render per STUDENT, not per page, so cost is bounded
 
+  const sectionThumbs = {}; // student index -> small canvas, for override UI (ambiguous packets only)
   if (configData.sections) {
     packetSections = new Array(numStudents).fill(null);
     const bubbleCanvas = document.createElement('canvas');
@@ -844,12 +845,20 @@ async function startScan() {
       if (marked.length === 1) {
         packetSections[s] = configData.sections[marked[0].idx];
         logLine(`Student ${s+1} (page ${pageIndex+1}): section = "${packetSections[s]}" (fill: ${fillSummary})`);
-      } else if (marked.length === 0) {
-        packetSections[s] = null;
-        logLine(`Student ${s+1} (page ${pageIndex+1}): ⚠ no section mark detected (fill: ${fillSummary}) — needs manual override`);
       } else {
         packetSections[s] = null;
-        logLine(`Student ${s+1} (page ${pageIndex+1}): ⚠ multiple section marks detected (fill: ${fillSummary}) — needs manual override`);
+        const reason = marked.length === 0 ? 'no section mark detected' : 'multiple section marks detected';
+        logLine(`Student ${s+1} (page ${pageIndex+1}): ⚠ ${reason} (fill: ${fillSummary}) — needs manual override`);
+        // Small thumbnail of the whole packet-page-1 header area, for the override UI
+        const tc = document.createElement('canvas');
+        const tr = 0.3;
+        tc.width = Math.round(bubbleCanvas.width * tr);
+        tc.height = Math.round(bubbleCanvas.height * tr * 0.15); // header band only
+        tc.getContext('2d').drawImage(
+          bubbleCanvas, 0, 0, bubbleCanvas.width, bubbleCanvas.height * 0.15,
+          0, 0, tc.width, tc.height
+        );
+        sectionThumbs[s] = tc;
       }
     }
   } else {
@@ -859,21 +868,32 @@ async function startScan() {
   document.getElementById('progress-bar').style.width = '100%';
   document.getElementById('scan-label').textContent = `Scan complete — ${totalPages} pages processed.`;
   scanDone = true;
-  renderScanResults(totalPages, numStudents, thumbs);
+  renderScanResults(totalPages, numStudents, thumbs, sectionThumbs);
 }
 
-function renderScanResults(totalPages, numStudents, thumbs) {
+function renderScanResults(totalPages, numStudents, thumbs, sectionThumbs) {
   const failed = pageAssignments.map((v,i) => v === null ? i : null).filter(x => x !== null);
   const unexpected = pageAssignments.map((v,i) => v !== null && !configData.uniqueIds.includes(v) ? i : null).filter(x => x !== null);
+  // Section problems: only meaningful when the feature is enabled. Every packet
+  // must resolve to exactly one section once configData.sections is set — there
+  // is no "optional" outcome, so an unresolved packet is always a problem here,
+  // unlike a skippable QR page.
+  const sectionProblems = configData.sections
+    ? packetSections.map((v,s) => v === null ? s : null).filter(x => x !== null)
+    : [];
 
   const sr = document.getElementById('scan-results');
-  let html = `<div class="alert ${failed.length + unexpected.length === 0 ? 'alert-success' : 'alert-error'}" style="margin-top:0.75rem">`;
-  if (failed.length === 0 && unexpected.length === 0) {
+  const totalProblems = failed.length + unexpected.length + sectionProblems.length;
+  let html = `<div class="alert ${totalProblems === 0 ? 'alert-success' : 'alert-error'}" style="margin-top:0.75rem">`;
+  if (totalProblems === 0) {
     html += `<strong>All ${totalPages} pages scanned successfully.</strong> ${numStudents} student packets detected.`;
+    if (configData.sections) html += ` All packets resolved to a section.`;
   } else {
-    html += `<strong>${failed.length} pages failed QR detection</strong>`;
-    if (unexpected.length) html += `, <strong>${unexpected.length} pages returned unknown IDs</strong>`;
-    html += `. Use the override panel below to assign correct IDs.`;
+    const parts = [];
+    if (failed.length) parts.push(`<strong>${failed.length} page(s) failed QR detection</strong>`);
+    if (unexpected.length) parts.push(`<strong>${unexpected.length} page(s) returned unknown IDs</strong>`);
+    if (sectionProblems.length) parts.push(`<strong>${sectionProblems.length} packet(s) have no clear section</strong>`);
+    html += parts.join(', ') + `. Use the override panel below to assign correct values.`;
   }
   html += `</div>`;
   sr.innerHTML = html;
@@ -881,33 +901,58 @@ function renderScanResults(totalPages, numStudents, thumbs) {
 
   // Override panel
   const problems = [...new Set([...failed, ...unexpected])].sort((a,b)=>a-b);
-  if (problems.length > 0) {
-    renderOverridePanel(problems, thumbs);
+  if (problems.length > 0 || sectionProblems.length > 0) {
+    renderOverridePanel(problems, thumbs, sectionProblems, sectionThumbs);
   } else {
     runValidation();
   }
 }
 
-function renderOverridePanel(problems, thumbs) {
+function renderOverridePanel(problems, thumbs, sectionProblems, sectionThumbs) {
   const op = document.getElementById('override-panel');
-  let html = `<div class="override-panel">
-    <h4>Manual override required — ${problems.length} page(s) need assignment</h4>`;
+  let html = `<div class="override-panel">`;
 
-  problems.forEach(i => {
-    const detected = pageAssignments[i];
-    html += `<div class="override-item" data-page="${i}">
-      <div class="thumb-wrap" id="thumb-${i}"></div>
-      <div class="override-meta">
-        <div class="pg">Page ${i+1}</div>
-        <div class="detected">${detected ? `Unknown ID: "${detected}"` : 'QR not detected'}</div>
-      </div>
-      <select class="override-select" id="override-${i}" onchange="applyOverride(${i}, this.value)">
-        <option value="">— select correct ID —</option>
-        ${configData.uniqueIds.map(id => `<option value="${id}"${detected===id?' selected':''}>${id}</option>`).join('')}
-        <option value="__skip__">Skip this page (exclude)</option>
-      </select>
-    </div>`;
-  });
+  if (problems.length > 0) {
+    html += `<h4>Manual override required — ${problems.length} page(s) need assignment</h4>`;
+    problems.forEach(i => {
+      const detected = pageAssignments[i];
+      html += `<div class="override-item" data-page="${i}">
+        <div class="thumb-wrap" id="thumb-${i}"></div>
+        <div class="override-meta">
+          <div class="pg">Page ${i+1}</div>
+          <div class="detected">${detected ? `Unknown ID: "${detected}"` : 'QR not detected'}</div>
+        </div>
+        <select class="override-select" id="override-${i}" onchange="applyOverride(${i}, this.value)">
+          <option value="">— select correct ID —</option>
+          ${configData.uniqueIds.map(id => `<option value="${id}"${detected===id?' selected':''}>${id}</option>`).join('')}
+          <option value="__skip__">Skip this page (exclude)</option>
+        </select>
+      </div>`;
+    });
+  }
+
+  if (sectionProblems && sectionProblems.length > 0) {
+    const packetSize = configData.sequence.length;
+    html += `<h4 style="margin-top:${problems.length ? '1.25rem' : '0'}">
+      Section override required — ${sectionProblems.length} packet(s) have no clear section</h4>
+      <p style="font-size:0.8rem;color:var(--text-dim);margin-top:-6px">
+        A section is required for every packet once <code>sections</code> is configured —
+        there's no "skip" option here, unlike a QR override above.</p>`;
+    sectionProblems.forEach(s => {
+      const pageIndex = s * packetSize; // packet's first page, 0-based
+      html += `<div class="override-item" data-student="${s}">
+        <div class="thumb-wrap" id="sthumb-${s}"></div>
+        <div class="override-meta">
+          <div class="pg">Student ${s+1} (page ${pageIndex+1})</div>
+          <div class="detected">No section detected or ambiguous</div>
+        </div>
+        <select class="override-select" id="soverride-${s}" onchange="applySectionOverride(${s}, this.value)">
+          <option value="">— select section —</option>
+          ${configData.sections.map(sec => `<option value="${sec}">${sec}</option>`).join('')}
+        </select>
+      </div>`;
+    });
+  }
 
   html += `<div class="spacer row">
     <button class="btn btn-primary" onclick="applyAllOverrides()">Apply overrides &amp; validate</button>
@@ -926,10 +971,27 @@ function renderOverridePanel(problems, thumbs) {
       wrap.innerHTML = `<span style="font-size:0.7rem;color:var(--text-dim)">pg ${i+1}</span>`;
     }
   });
+  if (sectionProblems) {
+    sectionProblems.forEach(s => {
+      const wrap = document.getElementById(`sthumb-${s}`);
+      if (sectionThumbs && sectionThumbs[s]) {
+        wrap.appendChild(sectionThumbs[s]);
+      } else {
+        wrap.innerHTML = `<span style="font-size:0.7rem;color:var(--text-dim)">student ${s+1}</span>`;
+      }
+    });
+  }
 }
 
 function applyOverride(pageIdx, val) {
   pageAssignments[pageIdx] = val === '__skip__' ? '__skip__' : (val || null);
+}
+
+function applySectionOverride(studentIdx, val) {
+  // No '__skip__' option here, deliberately — a section is mandatory for
+  // every packet once configData.sections is set, so the only valid values
+  // are one of the configured labels, or '' (still unresolved).
+  packetSections[studentIdx] = val || null;
 }
 
 function applyAllOverrides() {
@@ -938,26 +1000,74 @@ function applyAllOverrides() {
 }
 
 function runValidation() {
-  // Count pages per ID
-  const counts = {};
-  configData.uniqueIds.forEach(id => counts[id] = 0);
-  pageAssignments.forEach(id => {
-    if (id && id !== '__skip__' && counts[id] !== undefined) counts[id]++;
-  });
-
-  // Expected: for numStudents, each id appears pageCounts[id] * numStudents times
   const totalPages = pageAssignments.length;
   const packetSize = configData.sequence.length;
   const numStudents = Math.floor(totalPages / packetSize);
+  const resultsEl = document.getElementById('validation-results');
 
-  const rows = configData.uniqueIds.map(id => {
-    const expected = configData.pageCounts[id] * numStudents;
-    const actual = counts[id];
-    const ok = actual === expected;
-    return { id, expected, actual, ok };
-  });
+  // Sections, when configured, are a HARD requirement — every packet must
+  // resolve to exactly one label. Unlike a page-count mismatch below, this
+  // cannot be bypassed with "proceed anyway": there is no meaningful zip
+  // output (no folder to put a page in) for a packet with no section.
+  if (configData.sections) {
+    const unresolved = packetSections.map((v,s) => v === null ? s : null).filter(x => x !== null);
+    if (unresolved.length > 0) {
+      resultsEl.innerHTML = `<div style="margin-top:0.75rem">
+        <div class="alert alert-error">
+          <strong>${unresolved.length} packet(s) still have no section assigned.</strong>
+          This must be resolved before validation can continue — fix the
+          section override(s) above, there is no way to proceed without it.
+        </div></div>`;
+      resultsEl.style.display = 'block';
+      validationPassed = false;
+      return;
+    }
+  }
 
-  const allOk = rows.every(r => r.ok);
+  let rows, allOk;
+  if (configData.sections) {
+    // Per-(assessmentId, section) grid. Expected for (id, section) = pages/
+    // student for id * number of students resolved to that section.
+    const studentsPerSection = {};
+    configData.sections.forEach(sec => studentsPerSection[sec] = 0);
+    packetSections.forEach(sec => studentsPerSection[sec]++);
+
+    const counts = {}; // counts[id][section] = actual page count
+    configData.uniqueIds.forEach(id => {
+      counts[id] = {};
+      configData.sections.forEach(sec => counts[id][sec] = 0);
+    });
+    pageAssignments.forEach((id, p) => {
+      if (!id || id === '__skip__' || !counts[id]) return;
+      const studentIdx = Math.floor(p / packetSize);
+      const sec = packetSections[studentIdx];
+      if (sec && counts[id][sec] !== undefined) counts[id][sec]++;
+    });
+
+    rows = [];
+    configData.uniqueIds.forEach(id => {
+      configData.sections.forEach(sec => {
+        const expected = configData.pageCounts[id] * studentsPerSection[sec];
+        const actual = counts[id][sec];
+        rows.push({ id, section: sec, expected, actual, ok: expected === actual });
+      });
+    });
+    allOk = rows.every(r => r.ok);
+  } else {
+    // Original per-assessmentId table, unchanged.
+    const counts = {};
+    configData.uniqueIds.forEach(id => counts[id] = 0);
+    pageAssignments.forEach(id => {
+      if (id && id !== '__skip__' && counts[id] !== undefined) counts[id]++;
+    });
+    rows = configData.uniqueIds.map(id => {
+      const expected = configData.pageCounts[id] * numStudents;
+      const actual = counts[id];
+      return { id, expected, actual, ok: expected === actual };
+    });
+    allOk = rows.every(r => r.ok);
+  }
+
   validationPassed = allOk;
 
   let html = `<div style="margin-top:0.75rem">`;
@@ -968,12 +1078,15 @@ function runValidation() {
     }
   </div>`;
 
-  html += `<table class="validation-table">
-    <thead><tr><th>Assessment ID</th><th>Pages/student</th><th>Expected total</th><th>Detected</th><th>Status</th></tr></thead>
-    <tbody>`;
+  html += `<table class="validation-table"><thead><tr>
+    <th>Assessment ID</th>
+    ${configData.sections ? '<th>Section</th>' : ''}
+    <th>Pages/student</th><th>Expected total</th><th>Detected</th><th>Status</th>
+  </tr></thead><tbody>`;
   rows.forEach(r => {
     html += `<tr class="${r.ok ? 'ok' : 'fail'}">
       <td style="font-family:monospace">${r.id}</td>
+      ${configData.sections ? `<td>${r.section}</td>` : ''}
       <td>${configData.pageCounts[r.id]}</td>
       <td>${r.expected}</td>
       <td>${r.actual}</td>
@@ -990,8 +1103,8 @@ function runValidation() {
   }
   html += `</div>`;
 
-  document.getElementById('validation-results').innerHTML = html;
-  document.getElementById('validation-results').style.display = 'block';
+  resultsEl.innerHTML = html;
+  resultsEl.style.display = 'block';
 
   if (allOk) {
     setStepDone(3);
@@ -1001,6 +1114,15 @@ function runValidation() {
 }
 
 function proceedAnyway() {
+  // Defense in depth: this button is only rendered from within runValidation's
+  // table-mismatch branch, which already returns early (never reaching that
+  // render) when sections are configured and unresolved. Checking again here
+  // means "proceed anyway" can never become a bypass for that requirement
+  // even if called some other way.
+  if (configData.sections && packetSections.some(v => v === null)) {
+    alert('Cannot proceed: one or more packets still have no section assigned.');
+    return;
+  }
   validationPassed = true;
   setStepDone(3);
   document.getElementById('step4').classList.add('active');

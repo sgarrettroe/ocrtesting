@@ -83,6 +83,22 @@ a breaking change bumps the minor version).
   for any future section-count change: assume every slot except the
   last can shift, not just a newly-added one.
 
+- **Extended validation and added packet-level override UI for class
+  sections (Phase 4 of the section-splitting feature).** When
+  `sections` is configured, the validation table now shows expected vs.
+  detected counts per `(assessment ID, section)` pair instead of just
+  per assessment ID. Packets with no clear section get their own
+  override row — packet thumbnail, forced dropdown of the configured
+  labels, deliberately **no skip option**, since a section is mandatory
+  once the feature is on. Unresolved packets hard-block validation
+  entirely (no table, no bypass) until fixed; this is distinct from the
+  existing page-count-mismatch "proceed anyway" path, which still works
+  once every packet has resolved. Tested by running the exact extracted
+  functions against a hand-built DOM stub (no `jsdom` in-sandbox) — 9
+  cases covering the regression path, correct per-section arithmetic,
+  the hard block and its unbypassability, and two full override-to-
+  validation end-to-end flows.
+
 ### Fixed
 - **Default tag version** Change fallback tag value to 0.0.0
 

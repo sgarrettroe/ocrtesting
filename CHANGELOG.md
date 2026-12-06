@@ -141,6 +141,15 @@ a breaking change bumps the minor version).
   0.000 dark-fraction (would misclassify as unmarked); with correction,
   0.988 every time.
 
+- **Shrunk the override-panel thumbnails back down for readability**,
+  now that the alignment fixes above mean the overlays no longer need
+  as much margin to look trustworthy. At a fixed display width, less
+  margin means the real content renders larger — tested against real
+  data to confirm nothing clips. Purely a display change; the
+  underlying QR search region is untouched, since locating a drifted
+  QR is still a different problem than correcting it precisely once
+  found.
+
 - **Fixed a systematic rightward bias in the 4pm bubble's calibrated
   position**, confirmed in real production use after the alignment
   transform fix above: slot 0 landed very accurately, slot 1

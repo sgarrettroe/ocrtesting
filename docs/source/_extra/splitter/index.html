@@ -664,8 +664,26 @@ async function startScan() {
   // dashed search-extent overlay (y1=0.168) added below, not just the
   // tight QR_EXPECTED_BOX marker — found clipped at the bottom by testing,
   // same category of bug as the earlier bubble-position clipping issue.
-  const THUMB_LEFT_CROP = { x0: 0, x1: 0.52, y0: 0, y1: 0.18 };
-  const THUMB_RIGHT_CROP = { x0: 0.52, x1: 1.0, y0: 0, y1: 0.13 };
+  //
+  // Shrunk back down (0.18->0.12, 0.13->0.105) once the similarity-
+  // transform alignment fix made the overlays reliably accurate — a
+  // user readability request, not a detection change: showing less
+  // margin makes the real content (QR, bubbles) render larger at the
+  // same fixed THUMB_DISPLAY_WIDTH, which is what actually matters for
+  // comfortable reading. Each still fully contains its primary content
+  // with a small margin (tested against real data: QR_EXPECTED_BOX's
+  // bottom edge at 0.1092, comfortably inside 0.12; bubble bottom edge
+  // at ~0.0988, comfortably inside 0.105) — only the dashed UC_BOX
+  // search-extent overlay (y1=0.168) now clips at the edge, which is
+  // the same "partial corner" look that overlay was already designed
+  // to degrade to gracefully, not a new bug.
+  //
+  // This is independent of UC_BOX itself, which stays at its current
+  // size — actually LOCATING a drifted QR is still a different problem
+  // than correcting its position precisely once found, and the
+  // similarity transform only improved the latter.
+  const THUMB_LEFT_CROP = { x0: 0, x1: 0.52, y0: 0, y1: 0.12 };
+  const THUMB_RIGHT_CROP = { x0: 0.52, x1: 1.0, y0: 0, y1: 0.105 };
   // Expected QR position for the thumbnail overlay ONLY — not used by
   // detection, which deliberately searches a much broader region (UC,
   // then LL/LR/UR/full) for robustness. This tighter box is measured

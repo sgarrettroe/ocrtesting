@@ -141,6 +141,23 @@ a breaking change bumps the minor version).
   0.000 dark-fraction (would misclassify as unmarked); with correction,
   0.988 every time.
 
+- **Fixed a real false negative in section-bubble detection using a
+  full two-point similarity transform**, correcting an earlier
+  mischaracterization of this as irreducible per-sheet noise — it was a
+  methodology gap. The previous alignment correction took `dx` from one
+  reference QR's x only and `dy` from the other's y only, discarding
+  the other two known coordinates and representing only pure
+  translation, with no way to capture rotation or scale. Now, when both
+  reference QRs are found, solves a full similarity transform
+  (translation + rotation + uniform scale) using all four known
+  coordinates together. Verified against known synthetic cases first,
+  then against the real batch: **4/4 students now fully correct, up
+  from 3/4** — the previously-missed mark now measures unambiguously
+  marked (`0.655` vs `0.19` threshold), with a real, measurable
+  rotation (`-0.792°`) the old method couldn't represent at all. Falls
+  back to the existing single-axis translation when only one reference
+  is found.
+
 - **Fixed a ~11px "tilt" between the two section-bubble overlay
   circles**, present on every page's override thumbnail. The two
   bubble positions were calibrated independently (2 samples each) and

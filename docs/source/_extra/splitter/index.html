@@ -725,6 +725,31 @@ async function startScan() {
       y: pts.reduce((s, p) => s + p.y, 0) / pts.length,
     };
   }
+  // Two-point similarity transform (translation + rotation + uniform
+  // scale), solved from two known expected->observed point
+  // correspondences (p1->q1, p2->q2). Treats each point as a complex
+  // number: a = (q2-q1)/(p2-p1), b = q1 - a*p1, then any point p maps to
+  // a*p + b. This uses BOTH coordinates of BOTH reference points — unlike
+  // the single-axis-per-point approach it replaces (dx from one point's
+  // x only, dy from the other point's y only, discarding the other two
+  // coordinates entirely), which can't represent rotation or scale and
+  // wastes half the available calibration information.
+  function computeSimilarityTransform(p1, p2, q1, q2) {
+    const dpx = p2.x - p1.x, dpy = p2.y - p1.y;
+    const dqx = q2.x - q1.x, dqy = q2.y - q1.y;
+    const denom = dpx * dpx + dpy * dpy;
+    const aReal = (dqx * dpx + dqy * dpy) / denom;
+    const aImag = (dqy * dpx - dqx * dpy) / denom;
+    const bReal = q1.x - (aReal * p1.x - aImag * p1.y);
+    const bImag = q1.y - (aReal * p1.y + aImag * p1.x);
+    return { aReal, aImag, bReal, bImag };
+  }
+  function applySimilarityTransform(t, p) {
+    return {
+      x: t.aReal * p.x - t.aImag * p.y + t.bReal,
+      y: t.aReal * p.y + t.aImag * p.x + t.bImag,
+    };
+  }
   // alignmentRefs[pageIndex] = { topQR: {x,y} fraction | null, brQR: {x,y} fraction | null }
   // Populated only for packet-start pages when configData.sections is set —
   // this is the only place the correction is used (Phase 3's bubble
@@ -1161,34 +1186,57 @@ async function startScan() {
 
       // Alignment correction: if this document's rendering pipeline differs
       // from the one BUBBLE_POSITIONS was calibrated against (e.g. a
-      // digitally-filled PDF with no print/scan step), a fixed translation
-      // offset can appear even though relative spacing/angle stay correct.
-      // Each axis is corrected independently and only if its own reference
-      // was found — no reference on an axis just means no correction on
-      // that axis, falling back to the raw calibrated position (and, if
-      // that's wrong for this document, to the manual override UI already
-      // built in Phase 4).
+      // digitally-filled PDF with no print/scan step, or ordinary
+      // print/scan variance), the expected bubble positions can land
+      // noticeably off target. When BOTH reference QRs are found, a full
+      // two-point similarity transform (translation + rotation + uniform
+      // scale, see computeSimilarityTransform above) corrects every
+      // bubble position using all four known coordinates together. This
+      // replaced an earlier version that took dx from one point's x only
+      // and dy from the other point's y only — found, via a real false
+      // negative, to be a genuine methodology gap: it discarded half the
+      // available calibration information and couldn't represent
+      // rotation at all, not an irreducible noise floor as first assumed.
+      // When only one reference is found, falls back to a single-axis
+      // translation from that point alone (can't solve a 2-point
+      // transform with only one point) — and with neither found, no
+      // correction at all, same as before either way.
       const ref = alignmentRefs[pageIndex];
       const topFound = !!(ref && ref.topQR);
       const brFound = !!(ref && ref.brQR);
-      const deltaY = topFound ? (ref.topQR.y - TOP_QR_EXPECTED_CENTER.y) : 0;
-      const deltaX = brFound ? (ref.brQR.x - BR_QR_EXPECTED_CENTER.x) : 0;
-      // Always logged, even when both references are missing (deltaX and
-      // deltaY both exactly 0 then) — the previous version skipped logging
-      // entirely in that case, which silently looked identical to "both
-      // found, genuinely zero correction needed." Explicit found/not-found
-      // per axis, plus the actual measured position when found, so it's
-      // possible to tell a real small correction apart from a silently
-      // defaulted one without guessing from the delta's magnitude alone.
+      let transform = null, deltaX = 0, deltaY = 0;
+      if (topFound && brFound) {
+        transform = computeSimilarityTransform(
+          TOP_QR_EXPECTED_CENTER, BR_QR_EXPECTED_CENTER, ref.topQR, ref.brQR
+        );
+      } else {
+        deltaY = topFound ? (ref.topQR.y - TOP_QR_EXPECTED_CENTER.y) : 0;
+        deltaX = brFound ? (ref.brQR.x - BR_QR_EXPECTED_CENTER.x) : 0;
+      }
+      // Always logged, even when both references are missing (the
+      // previous version skipped logging entirely in that case, which
+      // silently looked identical to "found, zero correction needed").
+      // Explicit found/not-found per reference, the actual measured
+      // position when found, and — when the full transform applies — its
+      // scale and rotation, so a transform that's come out implausible
+      // (e.g. scale far from 1.0) is visible rather than hidden inside a
+      // per-bubble coordinate someone would have to reverse-engineer.
       const topDesc = topFound ? `topQR=(${ref.topQR.x.toFixed(4)},${ref.topQR.y.toFixed(4)})` : 'topQR=not found';
       const brDesc = brFound ? `brQR=(${ref.brQR.x.toFixed(4)},${ref.brQR.y.toFixed(4)})` : 'brQR=not found';
-      logLine(`Student ${s+1} (page ${pageIndex+1}): alignment correction dx=${deltaX.toFixed(4)} dy=${deltaY.toFixed(4)} — ${topDesc}, ${brDesc}`);
+      if (transform) {
+        const scale = Math.sqrt(transform.aReal**2 + transform.aImag**2);
+        const rotationDeg = Math.atan2(transform.aImag, transform.aReal) * 180 / Math.PI;
+        logLine(`Student ${s+1} (page ${pageIndex+1}): alignment correction via 2-point transform (scale=${scale.toFixed(4)} rotation=${rotationDeg.toFixed(3)}°) — ${topDesc}, ${brDesc}`);
+      } else {
+        logLine(`Student ${s+1} (page ${pageIndex+1}): alignment correction dx=${deltaX.toFixed(4)} dy=${deltaY.toFixed(4)} — ${topDesc}, ${brDesc}`);
+      }
 
       const darkFracs = configData.sections.map((label, idx) => {
         const pos = BUBBLE_POSITIONS[idx];
         if (!pos) return 0; // more configured sections than this template has bubbles for
-        const cx = Math.round((pos.x + deltaX) * bubbleCanvas.width);
-        const cy = Math.round((pos.y + deltaY) * bubbleCanvas.height);
+        const corrected = transform ? applySimilarityTransform(transform, pos) : { x: pos.x + deltaX, y: pos.y + deltaY };
+        const cx = Math.round(corrected.x * bubbleCanvas.width);
+        const cy = Math.round(corrected.y * bubbleCanvas.height);
         const r = Math.max(1, Math.round(BUBBLE_RADIUS_FRACTION * bubbleCanvas.width));
         const imgData = bubbleCtx.getImageData(cx - r, cy - r, r * 2, r * 2);
         let darkCount = 0, total = 0;
@@ -1253,7 +1301,8 @@ async function startScan() {
       configData.sections.forEach((label, idx) => {
         const pos = BUBBLE_POSITIONS[idx];
         if (!pos) return;
-        const center = thumbPoint(THUMB_RIGHT_CROP, tc.width, tc.height, pos.x + deltaX, pos.y + deltaY);
+        const corr = transform ? applySimilarityTransform(transform, pos) : { x: pos.x + deltaX, y: pos.y + deltaY };
+        const center = thumbPoint(THUMB_RIGHT_CROP, tc.width, tc.height, corr.x, corr.y);
         const radiusPx = (BUBBLE_RADIUS_FRACTION / (THUMB_RIGHT_CROP.x1 - THUMB_RIGHT_CROP.x0)) * tc.width;
         if (idx === resolvedIdx) {
           tcx.strokeStyle = 'rgba(22, 163, 74, 0.9)'; // green — the pick

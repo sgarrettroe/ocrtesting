@@ -668,7 +668,7 @@ async function startScan() {
   const THUMB_RIGHT_CROP = { x0: 0.52, x1: 1.0, y0: 0, y1: 0.13 };
   // Expected QR position for the thumbnail overlay ONLY — not used by
   // detection, which deliberately searches a much broader region (UC,
-  // then UL/LL/LR/UR/full) for robustness. This tighter box is measured
+  // then LL/LR/UR/full) for robustness. This tighter box is measured
   // directly off a real scan the same way BUBBLE_POSITIONS was, since the
   // QR's physical position was specifically calibrated and fixed in
   // Phase 1 (\headerleftwidth) — the full UC search region is too large
@@ -698,6 +698,15 @@ async function startScan() {
   // pipeline than the one BUBBLE_POSITIONS was calibrated against — see
   // the alignment-correction code below.
   const BR_QR_EXPECTED_BOX = { x0: 0.8451, x1: 0.8971, y0: 0.9397, y1: 0.9757 };
+  // Bottom-left footer QR's expected box, measured directly off the real
+  // production batch (same one BUBBLE_POSITIONS etc. were recalibrated
+  // against) — an earlier measurement from a different, older batch
+  // didn't transfer (found by testing: the QR landed clipped at the edge
+  // of the derived LL_BOX, same cross-batch lesson as everywhere else in
+  // this project). Used only to derive LL_BOX (the LL fallback region,
+  // defined where it's used, below) — unlike the top/bottom-right boxes,
+  // nothing currently needs this one's center point on its own.
+  const BL_QR_EXPECTED_BOX = { x0: 0.106, x1: 0.155, y0: 0.953, y1: 0.991 };
   // Center points, used as the single reference coordinate per QR.
   const TOP_QR_EXPECTED_CENTER = {
     x: (QR_EXPECTED_BOX.x0 + QR_EXPECTED_BOX.x1) / 2,
@@ -735,10 +744,10 @@ async function startScan() {
   }
   // Debug mode only: converts a region's raw ImageData (exactly what was
   // handed to jsQR — no re-crop, no re-render) into a downscaled image for
-  // display. Regions vary hugely in size (UC is a small tight crop; UL/LL/
-  // LR/UR are quarter-page; full is the whole page), so this scales each
-  // to a fixed DISPLAY width rather than a fixed scale factor, preserving
-  // its own aspect ratio.
+  // display. Regions vary hugely in size (UC/LL/LR are tight crops; UR is
+  // quarter-page; full is the whole page), so this scales each to a fixed
+  // DISPLAY width rather than a fixed scale factor, preserving its own
+  // aspect ratio.
   const DEBUG_THUMB_WIDTH = 260;
   function imageDataToDebugThumb(imageData) {
     const src = document.createElement('canvas');
@@ -754,9 +763,11 @@ async function startScan() {
   }
   const offscreen = document.createElement('canvas');
   const ctx = offscreen.getContext('2d');
-  // Separate canvas for the high-res UC render
-  const ucCanvas = document.createElement('canvas');
-  const ucCtx = ucCanvas.getContext('2d');
+  // Shared scratch canvas for any tight, high-resolution box render (UC,
+  // LL, LR) — reused sequentially since regions are tried one at a time,
+  // never concurrently, same as before when this only served UC.
+  const boxCanvas = document.createElement('canvas');
+  const boxCtx = boxCanvas.getContext('2d');
 
   // Render one page to canvas with a timeout so a hang surfaces as an error
   const renderPage = (page, canvas, ctx, scale) => {
@@ -801,9 +812,17 @@ async function startScan() {
 
     // Regions are tried in order. The loop breaks on the first read that
     // resolves to a known config ID, so put the most reliable hits first.
-    // The current LaTeX template puts a QR top-left-of-center (caught by UL,
-    // sometimes UC), bottom-left (LL), and bottom-right (LR). The full-page
-    // scan is the slowest and least selective, so it's the last resort.
+    // The current LaTeX template prints 3 QR codes per page: top (left slot
+    // of the header), bottom-left (LL), and bottom-right (LR) — all encoding
+    // the same ID, for redundancy. UL/UR aren't separate QR instances at
+    // all: UL is the SAME physical top QR as UC, just re-cropped from the
+    // main low-resolution render instead of UC's dedicated high-res one —
+    // if UC (same instance, better resolution) already failed, UL cannot
+    // succeed, so it's dropped entirely rather than kept as a wasted
+    // attempt. UR has no QR in this template at all. Order is UC, LL, LR,
+    // UR, full — UR and full are long-shot last resorts (no real reason to
+    // expect them to help; kept only because they're nearly free compared
+    // to LL/LR's cost, not because they're likely to matter).
     //
     // Region image slices are computed lazily — getImageData is expensive and
     // most pages match on the first region, making the others wasted work.
@@ -829,51 +848,77 @@ async function startScan() {
     // region), which at UC_SCALE=4.0 still costs noticeably less than the
     // original design despite the taller box.
     const UC_BOX = { x0: 0.244, x1: 0.403, y0: 0, y1: 0.168 };
-    // Conversion metadata for the MOST RECENT ucGet() call, read immediately
-    // after a UC match so its jsQR location data can be converted back to
-    // page-fraction coordinates (for alignment correction). Safe as a
-    // shared mutable slot because regions are tried strictly in sequence,
-    // never concurrently.
-    let lastUCMeta = null;
-    const ucGet = async () => {
+    // LL_BOX / LR_BOX — the same tight-box, dedicated-high-resolution
+    // treatment as UC_BOX, now extended to the two redundant footer QR
+    // instances, each 3x the linear dimensions of its own calibrated
+    // expected box (BL_QR_EXPECTED_BOX / BR_QR_EXPECTED_BOX below),
+    // centered, clamped to stay on the page.
+    //
+    // Cost is NOT symmetric with UC: pdf.js can only cheaply render from
+    // the page's origin, so reaching a box far from the top-left corner
+    // means rendering almost everything above/left of it regardless of how
+    // tight the final crop is. LL_BOX's render area is ~0.20 of the page
+    // (bottom-left: tall, narrow); LR_BOX's is ~0.95 — effectively the
+    // whole page at UC_SCALE=4.0, since it's the bottom-RIGHT corner, the
+    // single most expensive point on the page to reach this way. Accepted
+    // deliberately (explicit confirmation) because both only trigger when
+    // actually reached in the fallback sequence — rare for the main
+    // per-page ID loop, which only gets to LR after UC AND LL have both
+    // already failed.
+    const LL_BOX = { x0: 0.0570, x1: 0.2040, y0: 0.8860, y1: 1.0 };
+    const LR_BOX = { x0: 0.7931, x1: 0.9491, y0: 0.892, y1: 1.0 };
+    // Generalized version of the tight high-res box render UC_BOX pioneered
+    // — same approach (render from page origin out to the box's far edge,
+    // since pdf.js can't cheaply offset-render from elsewhere; crop the
+    // x0/y0 slice out of that render), now handling a y0 offset too (UC_BOX
+    // never needed one, being anchored at the page's top; LL_BOX/LR_BOX are
+    // not). Returns both the cropped ImageData and the conversion metadata
+    // needed to map a jsQR location result back to page-fraction space.
+    async function getBoxRegion(box) {
       const vp = page.getViewport({ scale: UC_SCALE });
-      // Render only from the page's top-left corner out to the box's far
-      // edge (x1, y1) — pdf.js can't cheaply render an offset crop starting
-      // away from the origin, but limiting the canvas to x1/y1 still avoids
-      // rendering the rest of the page at this higher scale.
-      const renderW = Math.floor(vp.width * UC_BOX.x1);
-      const renderH = Math.floor(vp.height * UC_BOX.y1);
-      ucCanvas.width = renderW;
-      ucCanvas.height = renderH;
-      const renderTask = page.render({ canvasContext: ucCtx, viewport: vp });
+      const renderW = Math.floor(vp.width * box.x1);
+      const renderH = Math.floor(vp.height * box.y1);
+      boxCanvas.width = renderW;
+      boxCanvas.height = renderH;
+      const renderTask = page.render({ canvasContext: boxCtx, viewport: vp });
       const timeout = new Promise((_, reject) =>
-        setTimeout(() => { renderTask.cancel(); reject(new Error('UC render timed out')); }, 15000)
+        setTimeout(() => { renderTask.cancel(); reject(new Error('box render timed out')); }, 15000)
       );
       await Promise.race([renderTask.promise, timeout]);
-      // Crop out the x0..x1 slice (y0 is already 0, so no vertical crop needed).
-      const ucX = Math.floor(renderW * (UC_BOX.x0 / UC_BOX.x1));
-      const ucW = renderW - ucX;
-      lastUCMeta = { ucX, renderW, renderH };
-      return ucCtx.getImageData(ucX, 0, ucW, renderH);
+      const offsetX = Math.floor(renderW * (box.x0 / box.x1));
+      const offsetY = Math.floor(renderH * (box.y0 / box.y1));
+      const cropW = renderW - offsetX;
+      const cropH = renderH - offsetY;
+      const meta = { offsetX, offsetY, renderW, renderH };
+      return { imageData: boxCtx.getImageData(offsetX, offsetY, cropW, cropH), meta };
+    }
+    // Conversion metadata for the MOST RECENT getBoxRegion() call for each
+    // box, read immediately after a match so its jsQR location data can be
+    // converted back to page-fraction coordinates (for alignment
+    // correction). Safe as shared mutable slots because regions are tried
+    // strictly in sequence, never concurrently.
+    let lastUCMeta = null;
+    const ucGet = async () => {
+      const { imageData, meta } = await getBoxRegion(UC_BOX);
+      lastUCMeta = meta;
+      return imageData;
     };
-    // Converts a point from the UC crop's local pixel space (what jsQR's
+    const llGet = async () => (await getBoxRegion(LL_BOX)).imageData;
+    const lrGet = async () => (await getBoxRegion(LR_BOX)).imageData;
+    // Converts a point from a box's local crop pixel space (what jsQR's
     // location data is expressed in) to page-fraction coordinates.
-    function ucPointToPageFraction(pt, meta) {
+    function boxPointToPageFraction(pt, meta, box) {
       return {
-        x: ((meta.ucX + pt.x) / meta.renderW) * UC_BOX.x1,
-        y: (pt.y / meta.renderH) * UC_BOX.y1,
+        x: ((meta.offsetX + pt.x) / meta.renderW) * box.x1,
+        y: ((meta.offsetY + pt.y) / meta.renderH) * box.y1,
       };
     }
-    // Converts a point from the LR quadrant's local pixel space (a direct
-    // crop of the main offscreen canvas, offset by (hw, hh)) to page-fraction.
-    function lrPointToPageFraction(pt) {
-      return { x: (hw + pt.x) / W, y: (hh + pt.y) / H };
-    }
+    function ucPointToPageFraction(pt, meta) { return boxPointToPageFraction(pt, meta, UC_BOX); }
+    function lrPointToPageFraction(pt, meta) { return boxPointToPageFraction(pt, meta, LR_BOX); }
     const regions = [
       ['UC',   ucGet],
-      ['UL',   () => ctx.getImageData(0, 0, hw, hh)],
-      ['LL',   () => ctx.getImageData(0, hh, hw, hh)],
-      ['LR',   () => ctx.getImageData(hw, hh, hw, hh)],
+      ['LL',   llGet],
+      ['LR',   lrGet],
       ['UR',   () => ctx.getImageData(hw, 0, hw, hh)],
       ['full', () => ctx.getImageData(0, 0, W, H)],
     ];
@@ -943,13 +988,20 @@ async function startScan() {
     // particular reason to predict horizontal drift.
     if (configData.sections && i % packetSize === 0) {
       try {
-        const lrImg = ctx.getImageData(hw, hh, hw, hh);
+        // Upgraded from a direct low-res quadrant crop to the same tight,
+        // high-resolution box render LR's main-loop fallback now uses
+        // (explicit confirmation: recurring per-packet-start cost accepted
+        // for better reliability) — directly addresses the mechanism found
+        // behind a real production false positive, where jsQR failed to
+        // locate this QR at the old low resolution, leaving the bubble
+        // sample uncorrected on that axis.
+        const { imageData: lrImg, meta: lrMeta } = await getBoxRegion(LR_BOX);
         const lrQR = jsQR(lrImg.data, lrImg.width, lrImg.height);
         if (lrQR && lrQR.data && lrQR.data.trim() !== '' && lrQR.location) {
           const lrRaw = lrQR.data.trim();
           const lrMatched = configData.normToDisplay[normalizeId(lrRaw)] !== undefined;
           if (lrMatched) {
-            const frac = lrPointToPageFraction(qrLocationCenter(lrQR.location));
+            const frac = lrPointToPageFraction(qrLocationCenter(lrQR.location), lrMeta);
             alignmentRefs[i] = alignmentRefs[i] || {};
             alignmentRefs[i].brQR = frac;
           }

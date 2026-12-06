@@ -141,6 +141,18 @@ a breaking change bumps the minor version).
   0.000 dark-fraction (would misclassify as unmarked); with correction,
   0.988 every time.
 
+- **Refined the QR fallback region order to `UC, LL, LR, UR, full`,
+  dropping `UL` entirely.** `UL` was never a separate QR instance — just
+  the same physical top QR as `UC`, re-cropped at strictly worse
+  resolution, so it could never succeed where `UC` hadn't. `LL`/`LR`
+  (the genuinely redundant footer QR codes) now get the same tight-box,
+  dedicated-high-resolution treatment `UC` already had, including the
+  alignment-reference lookup used for bubble X-correction. Confirmed
+  against all 4 real students and the two originally-reported failing
+  pages: `LR` successfully decodes both, `LL` succeeds on one — concrete
+  evidence the improved fallback chain would likely recover both pages'
+  IDs independent of whatever `UC` itself is doing.
+
 - **Added an opt-in debug mode** that captures and displays the actual
   image handed to `jsQR` for every region attempted on any page that
   fails QR detection. `jsQR`'s own API can't distinguish "found a QR but

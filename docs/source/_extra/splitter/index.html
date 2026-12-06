@@ -610,6 +610,33 @@ async function startScan() {
   // top-left crop and the section top-right crop below), so they render
   // at a consistent, legible scale rather than each picking its own.
   const THUMB_DISPLAY_WIDTH = 260;
+  // Fraction-of-page extents of the two thumbnail crops — named here so
+  // the overlay-drawing code below can convert page fractions (UC region,
+  // BUBBLE_POSITIONS) into thumbnail-local pixel coordinates without
+  // repeating the crop boundaries as separate magic numbers.
+  const THUMB_LEFT_CROP = { x0: 0, x1: 0.52, y0: 0, y1: 0.085 };
+  const THUMB_RIGHT_CROP = { x0: 0.52, x1: 1.0, y0: 0, y1: 0.085 };
+  // Expected QR position for the thumbnail overlay ONLY — not used by
+  // detection, which deliberately searches a much broader region (UC,
+  // then UL/LL/LR/UR/full) for robustness. This tighter box is measured
+  // directly off a real scan the same way BUBBLE_POSITIONS was, since the
+  // QR's physical position was specifically calibrated and fixed in
+  // Phase 1 (\headerleftwidth) — the full UC search region is too large
+  // relative to this tight corner crop to be a useful visual marker; most
+  // of it fell off-canvas and its one visible edge landed through
+  // unrelated title text rather than bracketing the QR.
+  const QR_EXPECTED_BOX = { x0: 0.293, x1: 0.346, y0: 0.026, y1: 0.066 };
+  // Maps a page-fraction point (fx, fy) into pixel coordinates on a
+  // thumbnail canvas of the given crop and size. Points outside the crop
+  // map outside the canvas too — draw calls there are simply clipped by
+  // the canvas itself, which is the desired "partial corner" look for a
+  // search region (like UC) that extends beyond a tight corner crop.
+  function thumbPoint(crop, canvasW, canvasH, fx, fy) {
+    return {
+      x: ((fx - crop.x0) / (crop.x1 - crop.x0)) * canvasW,
+      y: ((fy - crop.y0) / (crop.y1 - crop.y0)) * canvasH,
+    };
+  }
   const offscreen = document.createElement('canvas');
   const ctx = offscreen.getContext('2d');
   // Separate canvas for the high-res UC render
@@ -740,11 +767,20 @@ async function startScan() {
       // override-panel size. THUMB_DISPLAY_WIDTH is shared with the
       // section-override thumbnail below so both render at the same scale.
       const tc = document.createElement('canvas');
-      const cropW = Math.round(W * 0.52);
-      const cropH = Math.round(H * 0.085);
+      const cropW = Math.round(W * THUMB_LEFT_CROP.x1);
+      const cropH = Math.round(H * THUMB_LEFT_CROP.y1);
       tc.width = THUMB_DISPLAY_WIDTH;
       tc.height = Math.round(THUMB_DISPLAY_WIDTH * cropH / cropW);
-      tc.getContext('2d').drawImage(offscreen, 0, 0, cropW, cropH, 0, 0, tc.width, tc.height);
+      const tcx = tc.getContext('2d');
+      tcx.drawImage(offscreen, 0, 0, cropW, cropH, 0, 0, tc.width, tc.height);
+      // Overlay the calibrated QR expected-position box (see
+      // QR_EXPECTED_BOX above) so a reader can see exactly where the QR
+      // should be, same purpose as the bubble-position circles below.
+      const qrTL = thumbPoint(THUMB_LEFT_CROP, tc.width, tc.height, QR_EXPECTED_BOX.x0, QR_EXPECTED_BOX.y0);
+      const qrBR = thumbPoint(THUMB_LEFT_CROP, tc.width, tc.height, QR_EXPECTED_BOX.x1, QR_EXPECTED_BOX.y1);
+      tcx.strokeStyle = 'rgba(220, 38, 38, 0.8)';
+      tcx.lineWidth = 2;
+      tcx.strokeRect(qrTL.x, qrTL.y, qrBR.x - qrTL.x, qrBR.y - qrTL.y);
       thumbs[i] = tc;
     }
   }
@@ -869,12 +905,29 @@ async function startScan() {
         // rendered at BUBBLE_RENDER_SCALE (300/72, much higher than the
         // main page SCALE), so this crop has plenty of source detail.
         const tc = document.createElement('canvas');
-        const cropX = Math.round(bubbleCanvas.width * 0.52);
+        const cropX = Math.round(bubbleCanvas.width * THUMB_RIGHT_CROP.x0);
         const cropW = bubbleCanvas.width - cropX;
-        const cropH = Math.round(bubbleCanvas.height * 0.085);
+        const cropH = Math.round(bubbleCanvas.height * THUMB_RIGHT_CROP.y1);
         tc.width = THUMB_DISPLAY_WIDTH;
         tc.height = Math.round(THUMB_DISPLAY_WIDTH * cropH / cropW);
-        tc.getContext('2d').drawImage(bubbleCanvas, cropX, 0, cropW, cropH, 0, 0, tc.width, tc.height);
+        const tcx = tc.getContext('2d');
+        tcx.drawImage(bubbleCanvas, cropX, 0, cropW, cropH, 0, 0, tc.width, tc.height);
+        // Overlay each configured bubble's exact expected position and
+        // radius (the same BUBBLE_POSITIONS/BUBBLE_RADIUS_FRACTION the
+        // detection pass itself used), so a reader can see precisely
+        // where the algorithm looked — useful for spotting e.g. a bubble
+        // that printed/scanned slightly off from the calibrated spot.
+        tcx.strokeStyle = 'rgba(220, 38, 38, 0.8)';
+        tcx.lineWidth = 2;
+        configData.sections.forEach((label, idx) => {
+          const pos = BUBBLE_POSITIONS[idx];
+          if (!pos) return;
+          const center = thumbPoint(THUMB_RIGHT_CROP, tc.width, tc.height, pos.x, pos.y);
+          const radiusPx = (BUBBLE_RADIUS_FRACTION / (THUMB_RIGHT_CROP.x1 - THUMB_RIGHT_CROP.x0)) * tc.width;
+          tcx.beginPath();
+          tcx.arc(center.x, center.y, radiusPx, 0, 2 * Math.PI);
+          tcx.stroke();
+        });
         sectionThumbs[s] = tc;
       }
     }

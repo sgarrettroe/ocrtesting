@@ -120,6 +120,15 @@ a breaking change bumps the minor version).
   — top-left for the assessment ID/QR, top-right for the Section
   bubbles — rendered larger and legibly through a shared display width.
 
+- **Added overlays on both thumbnails marking exactly where the QR and
+  section bubbles are expected.** The section overlay reuses the same
+  `BUBBLE_POSITIONS`/`BUBBLE_RADIUS_FRACTION` the detection code itself
+  uses, so it's precise by construction. The QR overlay needed a new,
+  separately-calibrated `QR_EXPECTED_BOX` — the existing UC detection
+  region is deliberately large for search robustness and mostly fell
+  outside the tight thumbnail crop, landing awkwardly through unrelated
+  text rather than bracketing the QR.
+
 ## [0.14.0] - 2026-09-23
 
 ### Added

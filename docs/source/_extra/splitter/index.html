@@ -602,10 +602,13 @@ async function startScan() {
   // and is fast. The top header QR is borderline at this scale, so the UC
   // region uses its own higher-resolution render below.
   const SCALE = 1.2;
-  // UC_SCALE — used only for re-rendering the top header band at higher
-  // resolution so jsQR can read the top QR reliably. UC is shallow (~25% of
-  // page height) so even a 2x bump is cheap.
-  const UC_SCALE = 2.4;
+  // UC_SCALE — used only for re-rendering the UC_BOX region (defined where
+  // it's used, below) at higher resolution so jsQR can read the top QR
+  // reliably. Raised from 2.4 after finding a real aliasing-related decode
+  // failure at that scale on an otherwise-clean scan (see UC_BOX comment).
+  // Affordable at this resolution specifically because UC_BOX is now a much
+  // smaller area than the old region was.
+  const UC_SCALE = 4.0;
   // Shared display width for override-panel thumbnails (both the QR
   // top-left crop and the section top-right crop below), so they render
   // at a consistent, legible scale rather than each picking its own.
@@ -694,32 +697,43 @@ async function startScan() {
     // most pages match on the first region, making the others wasted work.
     const W = offscreen.width, H = offscreen.height;
     const hw = Math.floor(W / 2), hh = Math.floor(H / 2);
-    // UC region — 70% wide × 25% tall, anchored at the top of the page.
-    // The top QR lives in the header; this region's crop matches the band where
-    // it's expected. UC is rendered at UC_SCALE (higher than SCALE) so the
-    // small header QR has enough pixel density for jsQR to read reliably.
+    // UC region — tightly bounds the top QR's actual expected position,
+    // rather than a generic quarter of the page. Debugging a real decode
+    // failure (see SECTION_FEATURE_PLAN.md) found it was neither a cropping
+    // bug nor a genuinely unreadable QR — it was aliasing: at the old
+    // UC_SCALE (2.4), the QR's module size happened to sample right at an
+    // ambiguous boundary, confirmed by testing nearby scales, which flipped
+    // pass/fail non-monotonically (174dpi passed, 176 failed, 178 passed
+    // again). Comfortably higher resolution (UC_SCALE raised to 4.0) clears
+    // that dead zone reliably.
+    //
+    // UC_BOX below is 3x the linear dimensions of QR_EXPECTED_BOX (the same
+    // calibrated box used for the thumbnail overlay), centered on it, giving
+    // generous margin for scan skew while staying far tighter than the old
+    // 70%x25% region — tight enough that despite the higher scale, this
+    // region costs roughly half what the old one did (smaller area more
+    // than offsets higher resolution: ~0.048 of page area vs ~0.25 before,
+    // times (4.0/2.4)^2 scale cost ≈ 0.53x overall).
+    const UC_BOX = { x0: 0.240, x1: 0.399, y0: 0, y1: 0.120 };
     const ucGet = async () => {
       const vp = page.getViewport({ scale: UC_SCALE });
-      // Only render the top 25% of the page — much faster than rendering the
-      // whole page at high resolution. We render to a canvas sized to the full
-      // page viewport, but the render call clips by canvas size when we set
-      // the height to just the header band's portion of the viewport.
-      const fullH = Math.floor(vp.height);
-      const bandH = Math.floor(fullH * 0.25);
-      ucCanvas.width = Math.floor(vp.width);
-      ucCanvas.height = bandH;
-      // Render the page; pdf.js renders from origin (top-left), so the top
-      // band of the page lands in the canvas naturally — anything below the
-      // canvas height is simply not drawn.
+      // Render only from the page's top-left corner out to the box's far
+      // edge (x1, y1) — pdf.js can't cheaply render an offset crop starting
+      // away from the origin, but limiting the canvas to x1/y1 still avoids
+      // rendering the rest of the page at this higher scale.
+      const renderW = Math.floor(vp.width * UC_BOX.x1);
+      const renderH = Math.floor(vp.height * UC_BOX.y1);
+      ucCanvas.width = renderW;
+      ucCanvas.height = renderH;
       const renderTask = page.render({ canvasContext: ucCtx, viewport: vp });
       const timeout = new Promise((_, reject) =>
         setTimeout(() => { renderTask.cancel(); reject(new Error('UC render timed out')); }, 15000)
       );
       await Promise.race([renderTask.promise, timeout]);
-      // Crop the centered 70% width band from the rendered top.
-      const ucX = Math.floor(ucCanvas.width * 0.15);
-      const ucW = Math.floor(ucCanvas.width * 0.70);
-      return ucCtx.getImageData(ucX, 0, ucW, bandH);
+      // Crop out the x0..x1 slice (y0 is already 0, so no vertical crop needed).
+      const ucX = Math.floor(renderW * (UC_BOX.x0 / UC_BOX.x1));
+      const ucW = renderW - ucX;
+      return ucCtx.getImageData(ucX, 0, ucW, renderH);
     };
     const regions = [
       ['UC',   ucGet],

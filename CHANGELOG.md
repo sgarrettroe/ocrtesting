@@ -114,6 +114,18 @@ a breaking change bumps the minor version).
   The QR had been moved to a different header slot on page 2+, putting it
   in a visually different spot than page 1.
 
+- **Fixed a real QR decode failure on a user-reported scan, caused by
+  aliasing rather than a cropping bug or an unreadable code.** Testing a
+  range of render resolutions showed pass/fail flipping non-monotonically
+  (174dpi passed, 176 failed, 178 passed again) — the old `UC_SCALE`
+  (2.4) happened to land in a dead zone for that QR's specific module
+  size. Fixed by narrowing the `UC` search region to 3x the linear
+  dimensions of the calibrated `QR_EXPECTED_BOX` and raising `UC_SCALE`
+  to 4.0 for real margin past the dead zone. The narrower region actually
+  makes this cheaper overall despite the higher resolution. Verified
+  against the failing page (now passes) and 10 previously-working pages
+  across two other real scans (no regression).
+
 - **Fixed override-panel thumbnails being too small to actually read.**
   Both the QR-override and section-override thumbnails were shrunk
   full-page images; now each crops to just the relevant corner instead

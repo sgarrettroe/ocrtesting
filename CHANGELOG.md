@@ -59,6 +59,19 @@ a breaking change bumps the minor version).
   estimate pending confirmation against a new real scan of the updated
   template (see `SECTION_FEATURE_PLAN.md`).
 
+- **Confirmed both bubble detection coordinates against a real scan of
+  the updated template, correcting a wrong assumption in the process.**
+  `sections[0]` was assumed unaffected by the Phase 1 amendment and left
+  at its old value (0.765); a real scan showed it needed to move to
+  0.727. The template reasoning for "unaffected" was correct, but the
+  actual cause of any drift was page-size variance between separate
+  scan batches, not label text — an absolute-fraction baseline isn't as
+  portable across scan sessions as assumed. The *gap* between bubbles,
+  separately estimated via `zref-savepos`, did transfer correctly
+  (predicted 0.097, measured 0.097). Final coordinates verified with
+  the exact deployed detection code: a clean 0.003 vs. 0.990 separation
+  on the test sample.
+
 ### Fixed
 - **Default tag version** Change fallback tag value to 0.0.0
 

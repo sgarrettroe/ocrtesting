@@ -765,25 +765,29 @@ async function startScan() {
   // that template's bubble positions or count ever change, these must be
   // recalibrated — same manual-edit-when-rare philosophy as the template
   // itself. Order matches configData.sections, left-to-right on the page.
-  // sections[0]'s position (0.765, 0.054) is calibrated against real scans
-  // and still valid: the template places a fixed "Section:" label + \quad
-  // before it, nothing label-text-dependent.
+  // Both positions confirmed against a real printed/filled/scanned sample
+  // of the CURRENT fixed-slot template (not the old text-flow one).
   //
-  // sections[1]'s position is PROVISIONAL, not yet confirmed against a real
-  // scan. The template was changed (see SECTION_FEATURE_PLAN.md) to use a
-  // fixed-width slot per bubble instead of natural text-flow spacing, so
-  // this position no longer drifts if label text changes length — but the
-  // fixed-slot template itself is new, so the real-scan calibration that
-  // validated 0.874 under the OLD (text-flow) layout doesn't carry over
-  // unchanged. This value (0.862) was estimated by measuring the new
-  // slot's offset from sections[0] via zref-savepos on a direct LaTeX
-  // compile, then adding that offset to the already-validated real
-  // sections[0] fraction — a best effort, not a real-scan confirmation.
-  // Recalibrate against an actual printed/filled/scanned sample of the
-  // new template before trusting this in production.
+  // Notable finding while confirming this: sections[0]'s position shifted
+  // from the original calibration (0.765 -> 0.727) even though reasoning
+  // about the template said it shouldn't — nothing label-text-dependent
+  // precedes it, slot width or not. The real cause was simpler: this
+  // scan's page dimensions (612x842pt) differ from the original 4-sample
+  // batch's (599x824pt), so an absolute-fraction baseline isn't as
+  // portable across scan batches/sessions as assumed. What DID hold up:
+  // the GAP between the two bubbles, estimated earlier via zref-savepos
+  // at 0.097, matched this real scan's actual gap (0.824-0.727=0.097)
+  // almost exactly — the relative-offset reasoning was sound even though
+  // the absolute baseline it was anchored to wasn't portable. Lesson: use
+  // the newest real scan's own measurements for absolute position, not a
+  // mix of old-batch absolute + new relative-offset.
+  //
+  // Verified with the exact deployed detection code (not a
+  // reimplementation): 11am=0.003, 4pm=0.990 on this sample (4pm marked)
+  // — about as clean a result as this method can produce.
   const BUBBLE_POSITIONS = [
-    { x: 0.765, y: 0.054 },   // sections[0] — confirmed against real scans
-    { x: 0.862, y: 0.053 },   // sections[1] — PROVISIONAL, needs real-scan confirmation
+    { x: 0.727, y: 0.056 },   // sections[0] — confirmed against a real scan of this template
+    { x: 0.824, y: 0.055 },   // sections[1] — confirmed against a real scan of this template
   ];
   const BUBBLE_RADIUS_FRACTION = 0.0084;  // ~0.84% of page width — intentionally inside the ring
   const BUBBLE_DARK_THRESHOLD = 0.19;     // fraction of pixels darker than 150 (0-255)

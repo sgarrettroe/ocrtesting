@@ -141,6 +141,13 @@ a breaking change bumps the minor version).
   0.000 dark-fraction (would misclassify as unmarked); with correction,
   0.988 every time.
 
+- **Fixed `THUMB_RIGHT_CROP.y0` being silently ignored** — found while
+  manually tuning the thumbnail crop window. The crop/draw code
+  hardcoded the source `y` offset to `0` and computed height from `y1`
+  alone, ignoring `y0` entirely; `thumbPoint` itself was already
+  written generically and needed no change. `y0` now actually shifts
+  the crop window, set to `0.025`.
+
 - **Shrunk the override-panel thumbnails back down for readability**,
   now that the alignment fixes above mean the overlays no longer need
   as much margin to look trustworthy. At a fixed display width, less

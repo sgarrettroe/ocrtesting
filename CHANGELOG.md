@@ -32,6 +32,20 @@ a breaking change bumps the minor version).
   and output changes that actually use this config come in later phases
   — this only parses and previews it.
 
+- **Added per-packet section-bubble detection to the Assessment Splitter
+  app (Phase 3 of the section-splitting feature).** When `sections` is
+  configured, each student packet's first page is checked for a filled
+  section bubble: exactly one filled bubble resolves that packet's
+  section; zero or multiple requires manual correction (no "optional"
+  fallback once sections are enabled — consistent with how QR failures
+  are already handled). Calibrated and verified against 4 real scanned
+  samples (clear fill, light scribble, X mark, no mark), including
+  catching and fixing a real bug found only against real scans: sampling
+  all the way to the bubble's printed ring let the ring's own stroke
+  thickness erode the detection margin, fixed by sampling strictly
+  inside it. Verified by running the exact deployed code (not a
+  reimplementation) against all 4 samples via a Node+canvas harness.
+
 ### Fixed
 - **Default tag version** Change fallback tag value to 0.0.0
 

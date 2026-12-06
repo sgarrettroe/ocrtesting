@@ -395,6 +395,10 @@ let configData = null;      // { sequence: [...], uniqueIds: [...], pageCounts: 
 let pdfBytes = null;
 let pdfFileName = '';
 let pageAssignments = [];   // index = page (0-based), value = id string or null
+let packetSections = null;  // index = student packet (0-based), value = resolved section
+                             // label, or null if undetected/ambiguous. Stays null (the
+                             // whole array, not just entries) when configData.sections is
+                             // null — class-section splitting is off.
 let scanDone = false;
 let validationPassed = false;
 
@@ -730,6 +734,103 @@ async function startScan() {
       tc.getContext('2d').drawImage(offscreen, 0, 0, tc.width, tc.height);
       thumbs[i] = tc;
     }
+  }
+
+  // ── Section bubble detection (Phase 3) ──────────────────────────────────
+  // Runs only when configData.sections is set (the feature's sole toggle).
+  // One detection per STUDENT PACKET, not per page — the bubbles appear
+  // once, on packet page 1 only (the always-first assessment's
+  // firstpageheader). Packet page 1 for student s (0-indexed) is absolute
+  // page index s * packetSize.
+  //
+  // Bubble center fractions and the darkness threshold were calibrated
+  // against 4 real scanned samples (clear fill, light scribble, X mark, no
+  // mark) — see SECTION_FEATURE_PLAN.md.
+  //
+  // IMPORTANT, found the hard way: the sampling radius must stay INSIDE the
+  // printed ring, not reach out to it. An earlier version sampled all the
+  // way to the ring's own outer edge, and on a real scan the ring's stroke
+  // can print/scan thick enough that it alone pushes an empty bubble's dark
+  // fraction close to a marked one's — confirmed by rendering the actual
+  // detection code (via @napi-rs/canvas, not a reimplementation) against
+  // real scans, not just a synthetic test. BUBBLE_RADIUS_FRACTION here is
+  // deliberately smaller than the bubble's true printed radius (~0.0112) so
+  // the sampled interior is ring-free: real measurements with this radius
+  // gave every genuine "no mark" page <= 0.158, while every real mark style
+  // (even a faint X) measured >= 0.231 — a threshold of 0.19 sits in that
+  // gap with margin on both sides.
+  //
+  // IMPORTANT, separately: these fractional coordinates, and the bubble
+  // count/order, are specific to the current 5.1a template's layout. If
+  // that template's bubble positions or count ever change, these must be
+  // recalibrated — same manual-edit-when-rare philosophy as the template
+  // itself. Order matches configData.sections, left-to-right on the page.
+  const BUBBLE_POSITIONS = [
+    { x: 0.765, y: 0.054 },   // sections[0] — leftmost bubble (11am in the current template)
+    { x: 0.874, y: 0.053 },   // sections[1] — next bubble (4pm in the current template)
+  ];
+  const BUBBLE_RADIUS_FRACTION = 0.0084;  // ~0.84% of page width — intentionally inside the ring
+  const BUBBLE_DARK_THRESHOLD = 0.19;     // fraction of pixels darker than 150 (0-255)
+  const BUBBLE_RENDER_SCALE = 300 / 72;   // matches the real-scan calibration resolution (300dpi);
+                                           // one render per STUDENT, not per page, so cost is bounded
+
+  if (configData.sections) {
+    packetSections = new Array(numStudents).fill(null);
+    const bubbleCanvas = document.createElement('canvas');
+    const bubbleCtx = bubbleCanvas.getContext('2d');
+
+    for (let s = 0; s < numStudents; s++) {
+      const pageIndex = s * packetSize; // 0-based absolute page index of this packet's page 1
+      let page;
+      try {
+        page = await pdfDoc.getPage(pageIndex + 1);
+        const vp = page.getViewport({ scale: BUBBLE_RENDER_SCALE });
+        bubbleCanvas.width = Math.floor(vp.width);
+        bubbleCanvas.height = Math.floor(vp.height);
+        await page.render({ canvasContext: bubbleCtx, viewport: vp }).promise;
+      } catch (err) {
+        logLine(`Student ${s+1} (page ${pageIndex+1}): ⚠ section render failed (${err.message})`);
+        continue;
+      }
+
+      const darkFracs = configData.sections.map((label, idx) => {
+        const pos = BUBBLE_POSITIONS[idx];
+        if (!pos) return 0; // more configured sections than this template has bubbles for
+        const cx = Math.round(pos.x * bubbleCanvas.width);
+        const cy = Math.round(pos.y * bubbleCanvas.height);
+        const r = Math.max(1, Math.round(BUBBLE_RADIUS_FRACTION * bubbleCanvas.width));
+        const imgData = bubbleCtx.getImageData(cx - r, cy - r, r * 2, r * 2);
+        let darkCount = 0, total = 0;
+        for (let px = 0; px < imgData.data.length; px += 4) {
+          const i2 = px / 4;
+          const dx = (i2 % (r * 2)) - r;
+          const dy = Math.floor(i2 / (r * 2)) - r;
+          if (dx * dx + dy * dy > r * r) continue; // circular mask only
+          const gray = (imgData.data[px] + imgData.data[px + 1] + imgData.data[px + 2]) / 3;
+          total++;
+          if (gray < 150) darkCount++;
+        }
+        return total > 0 ? darkCount / total : 0;
+      });
+
+      const marked = darkFracs
+        .map((f, idx) => ({ idx, f }))
+        .filter(o => o.f >= BUBBLE_DARK_THRESHOLD);
+      const fillSummary = darkFracs.map(f => f.toFixed(2)).join(', ');
+
+      if (marked.length === 1) {
+        packetSections[s] = configData.sections[marked[0].idx];
+        logLine(`Student ${s+1} (page ${pageIndex+1}): section = "${packetSections[s]}" (fill: ${fillSummary})`);
+      } else if (marked.length === 0) {
+        packetSections[s] = null;
+        logLine(`Student ${s+1} (page ${pageIndex+1}): ⚠ no section mark detected (fill: ${fillSummary}) — needs manual override`);
+      } else {
+        packetSections[s] = null;
+        logLine(`Student ${s+1} (page ${pageIndex+1}): ⚠ multiple section marks detected (fill: ${fillSummary}) — needs manual override`);
+      }
+    }
+  } else {
+    packetSections = null;
   }
 
   document.getElementById('progress-bar').style.width = '100%';

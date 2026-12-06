@@ -141,6 +141,33 @@ a breaking change bumps the minor version).
   0.000 dark-fraction (would misclassify as unmarked); with correction,
   0.988 every time.
 
+- **Recalibrated `QR_EXPECTED_BOX`, `BR_QR_EXPECTED_BOX`, and
+  `BUBBLE_POSITIONS` using the real production batch's own measurements.**
+  3/4 students fully correct (up from 2/4): fixes a previously
+  catastrophic miss for a student whose top QR couldn't be located at
+  all, since the improved baseline alone now gets close enough even
+  without a per-document correction.
+
+- **Root-caused a real false positive completely, using the actual
+  production scan log.** A missing bottom-right reference QR (confirmed:
+  `jsQR` failed to locate it on this specific page, though a different
+  detector succeeded) left the sample circle straddling a bubble's own
+  printed ring edge, reading confidently "marked" despite a genuinely
+  blank interior. Reproducing the exact logged correction values against
+  the real page matched the reported fill values almost exactly.
+
+- **Confirmed the LL/LR redundant QR codes work as designed** for a page
+  whose top QR has a genuine print defect — both independently decode
+  correctly, meaning that page's assessment-ID assignment was never
+  actually at risk, only its usability as an alignment reference.
+
+- **Added an always-on "review all sections" gallery**, shown whenever
+  `sections` is configured, regardless of outcome — a confident
+  single-match result can still be wrong, and the override panel alone
+  only ever shows packets that failed to resolve, so this closes a real
+  blind spot. Every packet now gets a thumbnail (green circle on the
+  picked bubble, red on the rest), not just ambiguous ones.
+
 - **Widened the QR search region's vertical margin by 40%, based on real
   production scan data.** Debugging a real print-fill-scan batch (Fujitsu
   PaperStream scanner, 4 students) found more page-to-page vertical

@@ -226,6 +226,29 @@
     padding: 1rem;
     margin-top: 0.75rem;
   }
+  .review-gallery {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 1rem;
+    margin-top: 0.75rem;
+  }
+  .review-gallery summary {
+    font-size: 0.88rem; font-weight: 600; color: var(--text);
+    cursor: pointer; user-select: none;
+  }
+  .review-gallery-grid {
+    display: flex; flex-direction: column; gap: 0.5rem;
+    margin-top: 0.75rem;
+  }
+  .review-item {
+    display: flex; align-items: center; gap: 0.75rem;
+    padding: 0.4rem 0; border-bottom: 1px solid var(--border);
+  }
+  .review-item:last-child { border-bottom: none; }
+  .review-item .label { min-width: 160px; font-size: 0.82rem; }
+  .review-item .label .ok { color: var(--accent); font-weight: 600; }
+  .review-item .label .amb { color: var(--warn); font-weight: 600; }
   .override-panel h4 { font-size: 0.88rem; color: var(--warn); margin-bottom: 0.75rem; }
   .override-item {
     display: flex; align-items: center; gap: 0.75rem;
@@ -246,7 +269,7 @@
     overflow: hidden;
     display: flex; align-items: center; justify-content: center;
   }
-  .thumb-wrap canvas { max-width: 100%; max-height: 100%; }
+  .thumb-wrap canvas, .thumb-wrap img { max-width: 100%; max-height: 100%; }
   .override-meta { flex: 1; min-width: 140px; }
   .override-meta .pg { font-size: 0.8rem; color: var(--text-muted); }
   .override-meta .detected { font-size: 0.78rem; color: var(--warn); margin-top: 2px; }
@@ -363,6 +386,7 @@
         </div>
         <div id="scan-results" style="display:none"></div>
         <div id="override-panel" style="display:none"></div>
+        <div id="section-review-gallery" style="display:none"></div>
         <div id="validation-results" style="display:none"></div>
       </div>
     </div>
@@ -617,8 +641,14 @@ async function startScan() {
   // the overlay-drawing code below can convert page fractions (UC region,
   // BUBBLE_POSITIONS) into thumbnail-local pixel coordinates without
   // repeating the crop boundaries as separate magic numbers.
-  const THUMB_LEFT_CROP = { x0: 0, x1: 0.52, y0: 0, y1: 0.085 };
-  const THUMB_RIGHT_CROP = { x0: 0.52, x1: 1.0, y0: 0, y1: 0.085 };
+  // y1 widened from 0.085 to 0.13 after the real-batch recalibration pushed
+  // both QR_EXPECTED_BOX (now extends to 0.1092) and BUBBLE_POSITIONS (now
+  // up to ~0.092) further down the page than the original crop allowed —
+  // confirmed by testing: the bubble overlay circles were being drawn
+  // below the visible thumbnail entirely, with zero red/green pixels in
+  // the output despite the drawing code running without error.
+  const THUMB_LEFT_CROP = { x0: 0, x1: 0.52, y0: 0, y1: 0.13 };
+  const THUMB_RIGHT_CROP = { x0: 0.52, x1: 1.0, y0: 0, y1: 0.13 };
   // Expected QR position for the thumbnail overlay ONLY — not used by
   // detection, which deliberately searches a much broader region (UC,
   // then UL/LL/LR/UR/full) for robustness. This tighter box is measured
@@ -637,14 +667,20 @@ async function startScan() {
   // UC_BOX below (3x this box's linear dimensions), the actual QR search
   // region — so the extra vertical margin also gives real detection more
   // tolerance, not just a better-looking overlay.
-  const QR_EXPECTED_BOX = { x0: 0.293, x1: 0.346, y0: 0.018, y1: 0.074 };
-  // Bottom-right footer QR's expected box, measured the same way as
-  // QR_EXPECTED_BOX (directly off a real scan). Used, alongside the top
-  // QR, as an alignment reference for correcting BUBBLE_POSITIONS when a
-  // document comes from a different rendering pipeline (e.g. a digitally
-  // filled PDF, no print/scan) than the one BUBBLE_POSITIONS was
-  // calibrated against — see the alignment-correction code below.
-  const BR_QR_EXPECTED_BOX = { x0: 0.858, x1: 0.910, y0: 0.892, y1: 0.928 };
+  // Shifted (center only — width/height unchanged) to match the average
+  // top-QR position measured directly from a real 4-student production
+  // scan batch (Fujitsu PaperStream), n=3 (one student's top QR had a
+  // genuine print defect, excluded). Recalibrating the baseline this way
+  // means the per-document correction has less residual drift to make up
+  // for real documents from this pipeline — see SECTION_FEATURE_PLAN.md.
+  const QR_EXPECTED_BOX = { x0: 0.297, x1: 0.350, y0: 0.0532, y1: 0.1092 };
+  // Bottom-right footer QR's expected box, same recalibration treatment,
+  // n=4 (all four students' bottom-right QR measured successfully).
+  // Used, alongside the top QR, as an alignment reference for correcting
+  // BUBBLE_POSITIONS when a document comes from a different rendering
+  // pipeline than the one BUBBLE_POSITIONS was calibrated against — see
+  // the alignment-correction code below.
+  const BR_QR_EXPECTED_BOX = { x0: 0.8451, x1: 0.8971, y0: 0.9397, y1: 0.9757 };
   // Center points, used as the single reference coordinate per QR.
   const TOP_QR_EXPECTED_CENTER = {
     x: (QR_EXPECTED_BOX.x0 + QR_EXPECTED_BOX.x1) / 2,
@@ -756,7 +792,7 @@ async function startScan() {
     // is ~0.067 of the page (vs ~0.25 for the original pre-calibration
     // region), which at UC_SCALE=4.0 still costs noticeably less than the
     // original design despite the taller box.
-    const UC_BOX = { x0: 0.240, x1: 0.399, y0: 0, y1: 0.168 };
+    const UC_BOX = { x0: 0.244, x1: 0.403, y0: 0, y1: 0.168 };
     // Conversion metadata for the MOST RECENT ucGet() call, read immediately
     // after a UC match so its jsQR location data can be converted back to
     // page-fraction coordinates (for alignment correction). Safe as a
@@ -949,16 +985,25 @@ async function startScan() {
   // Verified with the exact deployed detection code (not a
   // reimplementation): 11am=0.003, 4pm=0.990 on a real test sample (4pm
   // marked) — about as clean a result as this method can produce.
+  //
+  // Recalibrated again using the real 4-student PaperStream batch: each
+  // slot's position is the average ring centroid measured from its
+  // genuinely-blank instances in that batch (n=2 per slot — only 2 of 4
+  // students had each specific slot blank), so ink placement never biases
+  // the measurement. First attempt at this measurement had a real bug —
+  // searched around the raw uncalibrated position instead of an alignment-
+  // corrected guess, silently centroid'd nearby label text instead of the
+  // ring — caught by inspecting the crop, not just trusting the numbers.
   const BUBBLE_POSITIONS = [
-    { x: 0.727, y: 0.056 },   // sections[0] — confirmed against a real scan of this template
-    { x: 0.824, y: 0.055 },   // sections[1] — confirmed against a real scan of this template
+    { x: 0.7159, y: 0.0887 },   // sections[0] — recalibrated against the real PaperStream batch
+    { x: 0.8146, y: 0.0920 },   // sections[1] — recalibrated against the real PaperStream batch
   ];
   const BUBBLE_RADIUS_FRACTION = 0.0084;  // ~0.84% of page width — intentionally inside the ring
   const BUBBLE_DARK_THRESHOLD = 0.19;     // fraction of pixels darker than 150 (0-255)
   const BUBBLE_RENDER_SCALE = 300 / 72;   // matches the real-scan calibration resolution (300dpi);
                                            // one render per STUDENT, not per page, so cost is bounded
 
-  const sectionThumbs = {}; // student index -> small canvas, for override UI (ambiguous packets only)
+  const sectionThumbs = {}; // student index -> data URL, for every packet (override UI + review gallery)
   if (configData.sections) {
     packetSections = new Array(numStudents).fill(null);
     const bubbleCanvas = document.createElement('canvas');
@@ -1018,49 +1063,62 @@ async function startScan() {
         .map((f, idx) => ({ idx, f }))
         .filter(o => o.f >= BUBBLE_DARK_THRESHOLD);
       const fillSummary = darkFracs.map(f => f.toFixed(2)).join(', ');
+      const resolvedIdx = marked.length === 1 ? marked[0].idx : null;
 
-      if (marked.length === 1) {
-        packetSections[s] = configData.sections[marked[0].idx];
+      if (resolvedIdx !== null) {
+        packetSections[s] = configData.sections[resolvedIdx];
         logLine(`Student ${s+1} (page ${pageIndex+1}): section = "${packetSections[s]}" (fill: ${fillSummary})`);
       } else {
         packetSections[s] = null;
         const reason = marked.length === 0 ? 'no section mark detected' : 'multiple section marks detected';
         logLine(`Student ${s+1} (page ${pageIndex+1}): ⚠ ${reason} (fill: ${fillSummary}) — needs manual override`);
-        // Thumbnail cropped to the top-RIGHT corner (Name/Peoplesoft +
-        // Section: bubbles live there — the header's right slot) rather
-        // than the full-width header band, which made the bubbles too
-        // small to read at override-panel size. bubbleCanvas is already
-        // rendered at BUBBLE_RENDER_SCALE (300/72, much higher than the
-        // main page SCALE), so this crop has plenty of source detail.
-        const tc = document.createElement('canvas');
-        const cropX = Math.round(bubbleCanvas.width * THUMB_RIGHT_CROP.x0);
-        const cropW = bubbleCanvas.width - cropX;
-        const cropH = Math.round(bubbleCanvas.height * THUMB_RIGHT_CROP.y1);
-        tc.width = THUMB_DISPLAY_WIDTH;
-        tc.height = Math.round(THUMB_DISPLAY_WIDTH * cropH / cropW);
-        const tcx = tc.getContext('2d');
-        tcx.drawImage(bubbleCanvas, cropX, 0, cropW, cropH, 0, 0, tc.width, tc.height);
-        // Overlay each configured bubble's exact expected position and
-        // radius (the same BUBBLE_POSITIONS/BUBBLE_RADIUS_FRACTION the
-        // detection pass itself used), so a reader can see precisely
-        // where the algorithm looked — useful for spotting e.g. a bubble
-        // that printed/scanned slightly off from the calibrated spot.
-        tcx.strokeStyle = 'rgba(220, 38, 38, 0.8)';
-        tcx.lineWidth = 2;
-        configData.sections.forEach((label, idx) => {
-          const pos = BUBBLE_POSITIONS[idx];
-          if (!pos) return;
-          // Use the same alignment-corrected position actually sampled
-          // above, not the raw calibrated one, so the overlay matches
-          // reality for documents from a different rendering pipeline.
-          const center = thumbPoint(THUMB_RIGHT_CROP, tc.width, tc.height, pos.x + deltaX, pos.y + deltaY);
-          const radiusPx = (BUBBLE_RADIUS_FRACTION / (THUMB_RIGHT_CROP.x1 - THUMB_RIGHT_CROP.x0)) * tc.width;
-          tcx.beginPath();
-          tcx.arc(center.x, center.y, radiusPx, 0, 2 * Math.PI);
-          tcx.stroke();
-        });
-        sectionThumbs[s] = tc;
       }
+
+      // Thumbnail captured for EVERY packet, not just ambiguous ones. A
+      // confident (single-match) result can still be WRONG — found exactly
+      // this with a real production scan, where a missing alignment
+      // reference caused a genuinely blank bubble to read as confidently
+      // marked, which the override UI alone would never have surfaced
+      // (it only shows packets that failed to resolve). This thumbnail
+      // feeds a separate always-visible review gallery, not the override
+      // panel, so every packet — resolved or not — can be spot-checked.
+      //
+      // Cropped to the top-RIGHT corner (Name/Peoplesoft + Section:
+      // bubbles live there — the header's right slot) rather than the
+      // full-width header band, which made the bubbles too small to read.
+      // bubbleCanvas is already rendered at BUBBLE_RENDER_SCALE (300/72,
+      // much higher than the main page SCALE), so this crop has plenty of
+      // source detail.
+      const tc = document.createElement('canvas');
+      const cropX = Math.round(bubbleCanvas.width * THUMB_RIGHT_CROP.x0);
+      const cropW = bubbleCanvas.width - cropX;
+      const cropH = Math.round(bubbleCanvas.height * THUMB_RIGHT_CROP.y1);
+      tc.width = THUMB_DISPLAY_WIDTH;
+      tc.height = Math.round(THUMB_DISPLAY_WIDTH * cropH / cropW);
+      const tcx = tc.getContext('2d');
+      tcx.drawImage(bubbleCanvas, cropX, 0, cropW, cropH, 0, 0, tc.width, tc.height);
+      // Overlay each configured bubble's exact sampled position (alignment-
+      // corrected, matching what was actually measured) — green for the
+      // one bubble that resolved the section, red for every other bubble
+      // (including all of them when ambiguous), so a reviewer sees both
+      // where the algorithm looked AND what it concluded at a glance.
+      tcx.lineWidth = 2;
+      configData.sections.forEach((label, idx) => {
+        const pos = BUBBLE_POSITIONS[idx];
+        if (!pos) return;
+        const center = thumbPoint(THUMB_RIGHT_CROP, tc.width, tc.height, pos.x + deltaX, pos.y + deltaY);
+        const radiusPx = (BUBBLE_RADIUS_FRACTION / (THUMB_RIGHT_CROP.x1 - THUMB_RIGHT_CROP.x0)) * tc.width;
+        tcx.strokeStyle = idx === resolvedIdx ? 'rgba(22, 163, 74, 0.9)' : 'rgba(220, 38, 38, 0.8)';
+        tcx.beginPath();
+        tcx.arc(center.x, center.y, radiusPx, 0, 2 * Math.PI);
+        tcx.stroke();
+      });
+      // Stored as a data URL, not the canvas node itself: an ambiguous
+      // student's thumbnail is now shown in both the override panel and
+      // the always-on review gallery, and a canvas DOM node can only be
+      // attached to one parent at a time — appendChild-ing it twice would
+      // silently move it out of whichever container claimed it first.
+      sectionThumbs[s] = tc.toDataURL();
     }
   } else {
     packetSections = null;
@@ -1100,12 +1158,54 @@ function renderScanResults(totalPages, numStudents, thumbs, sectionThumbs) {
   sr.innerHTML = html;
   sr.style.display = 'block';
 
+  // Review gallery — EVERY packet, resolved or not, so a confident-but-wrong
+  // result (one bubble crossed threshold, but for the wrong reason) can
+  // still be caught by eye. This is separate from, and in addition to, the
+  // override panel below, which only shows packets that failed to resolve.
+  if (configData.sections) {
+    renderSectionReviewGallery(numStudents, sectionThumbs);
+  }
+
   // Override panel
   const problems = [...new Set([...failed, ...unexpected])].sort((a,b)=>a-b);
   if (problems.length > 0 || sectionProblems.length > 0) {
     renderOverridePanel(problems, thumbs, sectionProblems, sectionThumbs);
   } else {
     runValidation();
+  }
+}
+
+function renderSectionReviewGallery(numStudents, sectionThumbs) {
+  const el = document.getElementById('section-review-gallery');
+  let html = `<details class="review-gallery">
+    <summary>Review all ${numStudents} student packets' section bubbles</summary>
+    <p style="font-size:0.78rem;color:var(--text-dim);margin-top:0.5rem">
+      Green circle = the bubble the app picked. Red circle(s) = bubbles it
+      didn't pick (or, if ambiguous, every bubble). A confident pick can
+      still be wrong — spot-check a few, especially if anything looks
+      borderline.</p>
+    <div class="review-gallery-grid">`;
+  for (let s = 0; s < numStudents; s++) {
+    const sec = packetSections ? packetSections[s] : null;
+    const labelHtml = sec
+      ? `Student ${s+1}: <span class="ok">${sec}</span>`
+      : `Student ${s+1}: <span class="amb">AMBIGUOUS</span>`;
+    html += `<div class="review-item">
+      <div class="label">${labelHtml}</div>
+      <div class="thumb-wrap" id="review-thumb-${s}"></div>
+    </div>`;
+  }
+  html += `</div></details>`;
+  el.innerHTML = html;
+  el.style.display = 'block';
+
+  for (let s = 0; s < numStudents; s++) {
+    const wrap = document.getElementById(`review-thumb-${s}`);
+    if (sectionThumbs && sectionThumbs[s]) {
+      wrap.innerHTML = `<img src="${sectionThumbs[s]}" alt="Student ${s+1} section bubbles">`;
+    } else {
+      wrap.innerHTML = `<span style="font-size:0.7rem;color:var(--text-dim)">student ${s+1}</span>`;
+    }
   }
 }
 
@@ -1176,7 +1276,7 @@ function renderOverridePanel(problems, thumbs, sectionProblems, sectionThumbs) {
     sectionProblems.forEach(s => {
       const wrap = document.getElementById(`sthumb-${s}`);
       if (sectionThumbs && sectionThumbs[s]) {
-        wrap.appendChild(sectionThumbs[s]);
+        wrap.innerHTML = `<img src="${sectionThumbs[s]}" alt="Student ${s+1} section bubbles">`;
       } else {
         wrap.innerHTML = `<span style="font-size:0.7rem;color:var(--text-dim)">student ${s+1}</span>`;
       }

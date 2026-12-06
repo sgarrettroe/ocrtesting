@@ -114,6 +114,23 @@ a breaking change bumps the minor version).
   The QR had been moved to a different header slot on page 2+, putting it
   in a visually different spot than page 1.
 
+- **Added alignment correction for section-bubble detection, using QR
+  codes already being decoded as reference points.** Fixes bubble
+  detection landing visibly off-target on documents from a different
+  rendering pipeline than the one `BUBBLE_POSITIONS` was calibrated
+  against (e.g. a digitally-filled PDF, no print/scan step) — a pure
+  translation offset, same spacing/angle. Y-axis corrected from the top
+  QR; X-axis corrected from the bottom-right footer QR specifically
+  (not the top QR), because the bubbles and that QR are both
+  right-anchored (`\shortstack[r]`) while the top QR is left-anchored
+  and wouldn't predict horizontal drift. Each axis corrects
+  independently; a missing reference just skips correction on that
+  axis, falling through to the existing manual override UI if
+  detection still fails. Verified with a controlled known-pixel-shift
+  test: without correction a genuinely-marked bubble read as low as
+  0.000 dark-fraction (would misclassify as unmarked); with correction,
+  0.988 every time.
+
 - **Fixed a real QR decode failure on a user-reported scan, caused by
   aliasing rather than a cropping bug or an unreadable code.** Testing a
   range of render resolutions showed pass/fail flipping non-monotonically

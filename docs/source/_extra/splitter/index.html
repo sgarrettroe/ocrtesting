@@ -629,6 +629,37 @@ async function startScan() {
   // of it fell off-canvas and its one visible edge landed through
   // unrelated title text rather than bracketing the QR.
   const QR_EXPECTED_BOX = { x0: 0.293, x1: 0.346, y0: 0.026, y1: 0.066 };
+  // Bottom-right footer QR's expected box, measured the same way as
+  // QR_EXPECTED_BOX (directly off a real scan). Used, alongside the top
+  // QR, as an alignment reference for correcting BUBBLE_POSITIONS when a
+  // document comes from a different rendering pipeline (e.g. a digitally
+  // filled PDF, no print/scan) than the one BUBBLE_POSITIONS was
+  // calibrated against — see the alignment-correction code below.
+  const BR_QR_EXPECTED_BOX = { x0: 0.858, x1: 0.910, y0: 0.892, y1: 0.928 };
+  // Center points, used as the single reference coordinate per QR.
+  const TOP_QR_EXPECTED_CENTER = {
+    x: (QR_EXPECTED_BOX.x0 + QR_EXPECTED_BOX.x1) / 2,
+    y: (QR_EXPECTED_BOX.y0 + QR_EXPECTED_BOX.y1) / 2,
+  };
+  const BR_QR_EXPECTED_CENTER = {
+    x: (BR_QR_EXPECTED_BOX.x0 + BR_QR_EXPECTED_BOX.x1) / 2,
+    y: (BR_QR_EXPECTED_BOX.y0 + BR_QR_EXPECTED_BOX.y1) / 2,
+  };
+  // Average a jsQR location's four corners into a single center point.
+  function qrLocationCenter(location) {
+    const pts = [location.topLeftCorner, location.topRightCorner,
+                 location.bottomLeftCorner, location.bottomRightCorner];
+    return {
+      x: pts.reduce((s, p) => s + p.x, 0) / pts.length,
+      y: pts.reduce((s, p) => s + p.y, 0) / pts.length,
+    };
+  }
+  // alignmentRefs[pageIndex] = { topQR: {x,y} fraction | null, brQR: {x,y} fraction | null }
+  // Populated only for packet-start pages when configData.sections is set —
+  // this is the only place the correction is used (Phase 3's bubble
+  // detection). Each axis is independent: a missing reference on one axis
+  // just means no correction on that axis, not a full fallback.
+  const alignmentRefs = {};
   // Maps a page-fraction point (fx, fy) into pixel coordinates on a
   // thumbnail canvas of the given crop and size. Points outside the crop
   // map outside the canvas too — draw calls there are simply clipped by
@@ -715,6 +746,12 @@ async function startScan() {
     // than offsets higher resolution: ~0.048 of page area vs ~0.25 before,
     // times (4.0/2.4)^2 scale cost ≈ 0.53x overall).
     const UC_BOX = { x0: 0.240, x1: 0.399, y0: 0, y1: 0.120 };
+    // Conversion metadata for the MOST RECENT ucGet() call, read immediately
+    // after a UC match so its jsQR location data can be converted back to
+    // page-fraction coordinates (for alignment correction). Safe as a
+    // shared mutable slot because regions are tried strictly in sequence,
+    // never concurrently.
+    let lastUCMeta = null;
     const ucGet = async () => {
       const vp = page.getViewport({ scale: UC_SCALE });
       // Render only from the page's top-left corner out to the box's far
@@ -733,8 +770,22 @@ async function startScan() {
       // Crop out the x0..x1 slice (y0 is already 0, so no vertical crop needed).
       const ucX = Math.floor(renderW * (UC_BOX.x0 / UC_BOX.x1));
       const ucW = renderW - ucX;
+      lastUCMeta = { ucX, renderW, renderH };
       return ucCtx.getImageData(ucX, 0, ucW, renderH);
     };
+    // Converts a point from the UC crop's local pixel space (what jsQR's
+    // location data is expressed in) to page-fraction coordinates.
+    function ucPointToPageFraction(pt, meta) {
+      return {
+        x: ((meta.ucX + pt.x) / meta.renderW) * UC_BOX.x1,
+        y: (pt.y / meta.renderH) * UC_BOX.y1,
+      };
+    }
+    // Converts a point from the LR quadrant's local pixel space (a direct
+    // crop of the main offscreen canvas, offset by (hw, hh)) to page-fraction.
+    function lrPointToPageFraction(pt) {
+      return { x: (hw + pt.x) / W, y: (hh + pt.y) / H };
+    }
     const regions = [
       ['UC',   ucGet],
       ['UL',   () => ctx.getImageData(0, 0, hw, hh)],
@@ -760,12 +811,48 @@ async function startScan() {
       const resolved = resolveId(raw);
       const matched = configData.normToDisplay[normalizeId(raw)] !== undefined;
       allReads.push({ raw, region: name, matched });
+      // Capture the top QR's actual position for alignment correction —
+      // only matters on packet-start pages (where bubble detection runs),
+      // only when sections are configured (the only consumer of this data).
+      if (matched && name === 'UC' && configData.sections && i % packetSize === 0 && qr.location) {
+        const frac = ucPointToPageFraction(qrLocationCenter(qr.location), lastUCMeta);
+        alignmentRefs[i] = alignmentRefs[i] || {};
+        alignmentRefs[i].topQR = frac;
+      }
       // First matching read wins; remember any read as fallback.
       if (matched && !bestRead) {
         bestRead = { raw, resolved, region: name, matched };
         break;
       }
       if (!bestRead) bestRead = { raw, resolved, region: name, matched };
+    }
+
+    // Independently locate the bottom-right footer QR too, ONLY on packet-
+    // start pages when sections are configured — this is deliberately
+    // outside the "first match wins" loop above, since that loop may have
+    // already broken on a UC match before ever trying LR. The bottom-right
+    // QR is the better horizontal reference for the bubbles specifically
+    // because both are right-anchored (\shortstack[r] — see
+    // SECTION_FEATURE_PLAN.md); the top QR is left-anchored and has no
+    // particular reason to predict horizontal drift.
+    if (configData.sections && i % packetSize === 0) {
+      try {
+        const lrImg = ctx.getImageData(hw, hh, hw, hh);
+        const lrQR = jsQR(lrImg.data, lrImg.width, lrImg.height);
+        if (lrQR && lrQR.data && lrQR.data.trim() !== '' && lrQR.location) {
+          const lrRaw = lrQR.data.trim();
+          const lrMatched = configData.normToDisplay[normalizeId(lrRaw)] !== undefined;
+          if (lrMatched) {
+            const frac = lrPointToPageFraction(qrLocationCenter(lrQR.location));
+            alignmentRefs[i] = alignmentRefs[i] || {};
+            alignmentRefs[i].brQR = frac;
+          }
+        }
+      } catch (err) {
+        // No alignmentRefs[i].brQR set — Phase 3's bubble detection simply
+        // won't apply an X correction for this packet, same as any other
+        // missing reference.
+      }
     }
 
     if (bestRead) {
@@ -880,11 +967,27 @@ async function startScan() {
         continue;
       }
 
+      // Alignment correction: if this document's rendering pipeline differs
+      // from the one BUBBLE_POSITIONS was calibrated against (e.g. a
+      // digitally-filled PDF with no print/scan step), a fixed translation
+      // offset can appear even though relative spacing/angle stay correct.
+      // Each axis is corrected independently and only if its own reference
+      // was found — no reference on an axis just means no correction on
+      // that axis, falling back to the raw calibrated position (and, if
+      // that's wrong for this document, to the manual override UI already
+      // built in Phase 4).
+      const ref = alignmentRefs[pageIndex];
+      const deltaY = (ref && ref.topQR) ? (ref.topQR.y - TOP_QR_EXPECTED_CENTER.y) : 0;
+      const deltaX = (ref && ref.brQR) ? (ref.brQR.x - BR_QR_EXPECTED_CENTER.x) : 0;
+      if (deltaX || deltaY) {
+        logLine(`Student ${s+1} (page ${pageIndex+1}): alignment correction dx=${deltaX.toFixed(4)} dy=${deltaY.toFixed(4)}`);
+      }
+
       const darkFracs = configData.sections.map((label, idx) => {
         const pos = BUBBLE_POSITIONS[idx];
         if (!pos) return 0; // more configured sections than this template has bubbles for
-        const cx = Math.round(pos.x * bubbleCanvas.width);
-        const cy = Math.round(pos.y * bubbleCanvas.height);
+        const cx = Math.round((pos.x + deltaX) * bubbleCanvas.width);
+        const cy = Math.round((pos.y + deltaY) * bubbleCanvas.height);
         const r = Math.max(1, Math.round(BUBBLE_RADIUS_FRACTION * bubbleCanvas.width));
         const imgData = bubbleCtx.getImageData(cx - r, cy - r, r * 2, r * 2);
         let darkCount = 0, total = 0;
@@ -936,7 +1039,10 @@ async function startScan() {
         configData.sections.forEach((label, idx) => {
           const pos = BUBBLE_POSITIONS[idx];
           if (!pos) return;
-          const center = thumbPoint(THUMB_RIGHT_CROP, tc.width, tc.height, pos.x, pos.y);
+          // Use the same alignment-corrected position actually sampled
+          // above, not the raw calibrated one, so the overlay matches
+          // reality for documents from a different rendering pipeline.
+          const center = thumbPoint(THUMB_RIGHT_CROP, tc.width, tc.height, pos.x + deltaX, pos.y + deltaY);
           const radiusPx = (BUBBLE_RADIUS_FRACTION / (THUMB_RIGHT_CROP.x1 - THUMB_RIGHT_CROP.x0)) * tc.width;
           tcx.beginPath();
           tcx.arc(center.x, center.y, radiusPx, 0, 2 * Math.PI);

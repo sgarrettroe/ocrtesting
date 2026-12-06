@@ -114,6 +114,16 @@ a breaking change bumps the minor version).
   The QR had been moved to a different header slot on page 2+, putting it
   in a visually different spot than page 1.
 
+- **Added per-section zip output (Phase 5 of the section-splitting
+  feature).** When `sections` is configured, downloaded PDFs now nest
+  into per-section subfolders (`11am/Assessment5.1a_scan.pdf`,
+  `4pm/Assessment5.1a_scan.pdf`, ...) instead of a flat list. Without
+  `sections`, output is unchanged. Tested with real `pdf-lib` and
+  `JSZip` (not mocks): built an actual test PDF, ran the real
+  split+zip, reopened the result, and verified exact folder/file paths
+  and per-file page counts — plus the no-`sections` regression case the
+  same way, confirming zero behavior change for existing users.
+
 - **Added alignment correction for section-bubble detection, using QR
   codes already being decoded as reference points.** Fixes bubble
   detection landing visibly off-target on documents from a different

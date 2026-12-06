@@ -1329,24 +1329,59 @@ async function doDownload() {
   try {
     const srcDoc = await PDFLib.PDFDocument.load(new Uint8Array(pdfBytes));
     const zip = new JSZip();
+    const packetSize = configData.sequence.length;
 
-    // Group page indices by ID
-    const groups = {};
-    configData.uniqueIds.forEach(id => groups[id] = []);
-    pageAssignments.forEach((id, i) => {
-      if (id && id !== '__skip__' && groups[id] !== undefined) {
-        groups[id].push(i);
+    if (configData.sections) {
+      // Group page indices by (assessmentId, section) pair. Page -> student
+      // -> section is the same Math.floor(pageIndex / packetSize) mapping
+      // used in runValidation. Download is only reachable once validation
+      // has passed, which already requires every packet to have resolved
+      // to a section — but guard defensively anyway rather than assume.
+      const groups = {}; // groups[id][section] = [pageIndex, ...]
+      configData.uniqueIds.forEach(id => {
+        groups[id] = {};
+        configData.sections.forEach(sec => { groups[id][sec] = []; });
+      });
+      pageAssignments.forEach((id, p) => {
+        if (!id || id === '__skip__' || !groups[id]) return;
+        const studentIdx = Math.floor(p / packetSize);
+        const sec = packetSections[studentIdx];
+        if (sec && groups[id][sec] !== undefined) groups[id][sec].push(p);
+      });
+
+      for (const [id, bySection] of Object.entries(groups)) {
+        for (const [sec, pages] of Object.entries(bySection)) {
+          if (pages.length === 0) continue;
+          const outDoc = await PDFLib.PDFDocument.create();
+          const copied = await outDoc.copyPages(srcDoc, pages);
+          copied.forEach(p => outDoc.addPage(p));
+          const outBytes = await outDoc.save();
+          const safeId = id.replace(/[^a-zA-Z0-9._\-]/g, '_');
+          const safeSec = sec.replace(/[^a-zA-Z0-9._\-]/g, '_');
+          // JSZip creates the folder structure automatically from the "/" in
+          // the path — no separate folder-creation call needed.
+          zip.file(`${safeSec}/${safeId}_${pdfFileName}.pdf`, outBytes);
+        }
       }
-    });
+    } else {
+      // Original flat behavior, unchanged, when sections aren't configured.
+      const groups = {};
+      configData.uniqueIds.forEach(id => groups[id] = []);
+      pageAssignments.forEach((id, i) => {
+        if (id && id !== '__skip__' && groups[id] !== undefined) {
+          groups[id].push(i);
+        }
+      });
 
-    for (const [id, pages] of Object.entries(groups)) {
-      if (pages.length === 0) continue;
-      const outDoc = await PDFLib.PDFDocument.create();
-      const copied = await outDoc.copyPages(srcDoc, pages);
-      copied.forEach(p => outDoc.addPage(p));
-      const outBytes = await outDoc.save();
-      const safeName = id.replace(/[^a-zA-Z0-9._\-]/g, '_');
-      zip.file(`${safeName}_${pdfFileName}.pdf`, outBytes);
+      for (const [id, pages] of Object.entries(groups)) {
+        if (pages.length === 0) continue;
+        const outDoc = await PDFLib.PDFDocument.create();
+        const copied = await outDoc.copyPages(srcDoc, pages);
+        copied.forEach(p => outDoc.addPage(p));
+        const outBytes = await outDoc.save();
+        const safeName = id.replace(/[^a-zA-Z0-9._\-]/g, '_');
+        zip.file(`${safeName}_${pdfFileName}.pdf`, outBytes);
+      }
     }
 
     const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });

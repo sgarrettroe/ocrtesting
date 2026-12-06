@@ -628,7 +628,16 @@ async function startScan() {
   // relative to this tight corner crop to be a useful visual marker; most
   // of it fell off-canvas and its one visible edge landed through
   // unrelated title text rather than bracketing the QR.
-  const QR_EXPECTED_BOX = { x0: 0.293, x1: 0.346, y0: 0.026, y1: 0.066 };
+  // Height is 40% taller than a tight fit around the QR (width unchanged),
+  // centered on the same vertical midpoint. Real production scans showed
+  // meaningfully more page-to-page vertical drift than horizontal — ADF
+  // paper-feed variance, not a print/alignment issue — so the margin here
+  // is intentionally asymmetric rather than padding both axes equally.
+  // This box drives two things: the thumbnail overlay (visual) AND, via
+  // UC_BOX below (3x this box's linear dimensions), the actual QR search
+  // region — so the extra vertical margin also gives real detection more
+  // tolerance, not just a better-looking overlay.
+  const QR_EXPECTED_BOX = { x0: 0.293, x1: 0.346, y0: 0.018, y1: 0.074 };
   // Bottom-right footer QR's expected box, measured the same way as
   // QR_EXPECTED_BOX (directly off a real scan). Used, alongside the top
   // QR, as an alignment reference for correcting BUBBLE_POSITIONS when a
@@ -741,11 +750,13 @@ async function startScan() {
     // UC_BOX below is 3x the linear dimensions of QR_EXPECTED_BOX (the same
     // calibrated box used for the thumbnail overlay), centered on it, giving
     // generous margin for scan skew while staying far tighter than the old
-    // 70%x25% region — tight enough that despite the higher scale, this
-    // region costs roughly half what the old one did (smaller area more
-    // than offsets higher resolution: ~0.048 of page area vs ~0.25 before,
-    // times (4.0/2.4)^2 scale cost ≈ 0.53x overall).
-    const UC_BOX = { x0: 0.240, x1: 0.399, y0: 0, y1: 0.120 };
+    // 70%x25% region. QR_EXPECTED_BOX's height (and so this box's) was
+    // widened 40% after real production scans showed more page-to-page
+    // vertical drift than horizontal — ADF paper-feed variance. Render area
+    // is ~0.067 of the page (vs ~0.25 for the original pre-calibration
+    // region), which at UC_SCALE=4.0 still costs noticeably less than the
+    // original design despite the taller box.
+    const UC_BOX = { x0: 0.240, x1: 0.399, y0: 0, y1: 0.168 };
     // Conversion metadata for the MOST RECENT ucGet() call, read immediately
     // after a UC match so its jsQR location data can be converted back to
     // page-fraction coordinates (for alignment correction). Safe as a

@@ -141,6 +141,15 @@ a breaking change bumps the minor version).
   0.000 dark-fraction (would misclassify as unmarked); with correction,
   0.988 every time.
 
+- **Widened the QR search region's vertical margin by 40%, based on real
+  production scan data.** Debugging a real print-fill-scan batch (Fujitsu
+  PaperStream scanner, 4 students) found more page-to-page vertical
+  drift than horizontal — ADF paper-feed variance. `QR_EXPECTED_BOX`'s
+  height increased 40% (width unchanged, vertical center preserved),
+  which flows through to `UC_BOX` (the actual QR search region, not
+  just the thumbnail overlay) via the existing 3x derivation. Verified
+  no regression across all 4 real students in the batch.
+
 - **Fixed a real QR decode failure on a user-reported scan, caused by
   aliasing rather than a cropping bug or an unreadable code.** Testing a
   range of render resolutions showed pass/fail flipping non-monotonically

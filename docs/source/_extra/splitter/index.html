@@ -768,23 +768,26 @@ async function startScan() {
   // Both positions confirmed against a real printed/filled/scanned sample
   // of the CURRENT fixed-slot template (not the old text-flow one).
   //
-  // Notable finding while confirming this: sections[0]'s position shifted
-  // from the original calibration (0.765 -> 0.727) even though reasoning
-  // about the template said it shouldn't — nothing label-text-dependent
-  // precedes it, slot width or not. The real cause was simpler: this
-  // scan's page dimensions (612x842pt) differ from the original 4-sample
-  // batch's (599x824pt), so an absolute-fraction baseline isn't as
-  // portable across scan batches/sessions as assumed. What DID hold up:
-  // the GAP between the two bubbles, estimated earlier via zref-savepos
-  // at 0.097, matched this real scan's actual gap (0.824-0.727=0.097)
-  // almost exactly — the relative-offset reasoning was sound even though
-  // the absolute baseline it was anchored to wasn't portable. Lesson: use
-  // the newest real scan's own measurements for absolute position, not a
-  // mix of old-batch absolute + new relative-offset.
+  // IMPORTANT MECHANISM, corrected after an earlier wrong guess: the right
+  // header slot is \shortstack[r]{...}, which right-aligns each stacked
+  // line to the width of the widest line (the Name/Peoplesoft line, fixed
+  // by its \uline blanks). So the Section line's RIGHT edge is anchored,
+  // not its left edge. That means the LAST bubble slot sits a constant
+  // distance from that fixed anchor — stable regardless of what's to its
+  // left — while EVERY EARLIER slot's position depends on the Section
+  // line's total width, since a change there is absorbed as shifting left
+  // padding. sections[0] (first slot) is therefore the MOST exposed to any
+  // change in overall line width, not the least. This is why sections[0]'s
+  // position moved (0.765 -> 0.727) even though nothing label-text-
+  // dependent precedes it — that reasoning was correct but beside the
+  // point; it moved because sections[1]'s slot (after it, between it and
+  // the fixed right anchor) changed width. With N sections, assume every
+  // slot except the last can shift when the template changes, and
+  // recalibrate accordingly — don't assume "only the new slot moved."
   //
   // Verified with the exact deployed detection code (not a
-  // reimplementation): 11am=0.003, 4pm=0.990 on this sample (4pm marked)
-  // — about as clean a result as this method can produce.
+  // reimplementation): 11am=0.003, 4pm=0.990 on a real test sample (4pm
+  // marked) — about as clean a result as this method can produce.
   const BUBBLE_POSITIONS = [
     { x: 0.727, y: 0.056 },   // sections[0] — confirmed against a real scan of this template
     { x: 0.824, y: 0.055 },   // sections[1] — confirmed against a real scan of this template

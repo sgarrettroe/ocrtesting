@@ -72,6 +72,17 @@ a breaking change bumps the minor version).
   the exact deployed detection code: a clean 0.003 vs. 0.990 separation
   on the test sample.
 
+- **Corrected the mechanism explanation for the above: it isn't about
+  page-size portability, it's that the right header slot is
+  right-aligned.** `\shortstack[r]{...}` anchors the Section line's
+  right edge to the box width (set by the Name/Peoplesoft line), so the
+  LAST bubble slot sits a fixed distance from that anchor and is the
+  stable one — every EARLIER slot absorbs any change in the Section
+  line's total width as shifting left padding. `sections[0]` is the
+  most exposed slot to future template changes, not the least. Matters
+  for any future section-count change: assume every slot except the
+  last can shift, not just a newly-added one.
+
 ### Fixed
 - **Default tag version** Change fallback tag value to 0.0.0
 

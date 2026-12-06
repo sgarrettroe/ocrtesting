@@ -141,6 +141,20 @@ a breaking change bumps the minor version).
   0.000 dark-fraction (would misclassify as unmarked); with correction,
   0.988 every time.
 
+- **Added a dashed box on the QR override thumbnail showing the actual
+  search extent (`UC_BOX`), not just the tight expected-position
+  marker.** The tight box alone visually implied a much smaller search
+  than what's really performed — the real search region is 3x larger
+  in each dimension and tries several further fallback regions beyond
+  that before giving up.
+
+- **Unified the two separate section-bubble review areas into one
+  gallery.** Every packet now gets a thumbnail, a background color
+  (green = resolved, red = ambiguous), and an always-present override
+  dropdown in the same row — any packet, resolved or not, can be
+  corrected in one pass, rather than needing a separate "needs
+  override" panel for ambiguous ones only.
+
 - **Recalibrated `QR_EXPECTED_BOX`, `BR_QR_EXPECTED_BOX`, and
   `BUBBLE_POSITIONS` using the real production batch's own measurements.**
   3/4 students fully correct (up from 2/4): fixes a previously

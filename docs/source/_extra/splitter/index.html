@@ -233,22 +233,26 @@
     padding: 1rem;
     margin-top: 0.75rem;
   }
-  .review-gallery summary {
-    font-size: 0.88rem; font-weight: 600; color: var(--text);
-    cursor: pointer; user-select: none;
-  }
   .review-gallery-grid {
     display: flex; flex-direction: column; gap: 0.5rem;
     margin-top: 0.75rem;
   }
   .review-item {
     display: flex; align-items: center; gap: 0.75rem;
-    padding: 0.4rem 0; border-bottom: 1px solid var(--border);
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--radius);
+    border: 1px solid transparent;
   }
-  .review-item:last-child { border-bottom: none; }
-  .review-item .label { min-width: 160px; font-size: 0.82rem; }
-  .review-item .label .ok { color: var(--accent); font-weight: 600; }
-  .review-item .label .amb { color: var(--warn); font-weight: 600; }
+  .review-item .label { min-width: 90px; font-size: 0.82rem; font-weight: 600; }
+  .review-item .override-select { min-width: 160px; }
+  .review-row-ok {
+    background: var(--accent-light);
+    border-color: var(--accent-border);
+  }
+  .review-row-amb {
+    background: var(--warn-light);
+    border-color: var(--warn-border);
+  }
   .override-panel h4 { font-size: 0.88rem; color: var(--warn); margin-bottom: 0.75rem; }
   .override-item {
     display: flex; align-items: center; gap: 0.75rem;
@@ -647,7 +651,11 @@ async function startScan() {
   // confirmed by testing: the bubble overlay circles were being drawn
   // below the visible thumbnail entirely, with zero red/green pixels in
   // the output despite the drawing code running without error.
-  const THUMB_LEFT_CROP = { x0: 0, x1: 0.52, y0: 0, y1: 0.13 };
+  // THUMB_LEFT_CROP widened again (0.13 -> 0.18) to fully contain UC_BOX's
+  // dashed search-extent overlay (y1=0.168) added below, not just the
+  // tight QR_EXPECTED_BOX marker — found clipped at the bottom by testing,
+  // same category of bug as the earlier bubble-position clipping issue.
+  const THUMB_LEFT_CROP = { x0: 0, x1: 0.52, y0: 0, y1: 0.18 };
   const THUMB_RIGHT_CROP = { x0: 0.52, x1: 1.0, y0: 0, y1: 0.13 };
   // Expected QR position for the thumbnail overlay ONLY — not used by
   // detection, which deliberately searches a much broader region (UC,
@@ -921,9 +929,19 @@ async function startScan() {
       tc.height = Math.round(THUMB_DISPLAY_WIDTH * cropH / cropW);
       const tcx = tc.getContext('2d');
       tcx.drawImage(offscreen, 0, 0, cropW, cropH, 0, 0, tc.width, tc.height);
-      // Overlay the calibrated QR expected-position box (see
-      // QR_EXPECTED_BOX above) so a reader can see exactly where the QR
-      // should be, same purpose as the bubble-position circles below.
+      // Dashed outer box: the ACTUAL search extent (UC_BOX, ~3x the tight
+      // box below in each dimension) — added after a user, reasonably,
+      // read the tight box as "the only region scanned." It isn't; this
+      // makes that visible rather than relying on an explanation elsewhere.
+      const searchTL = thumbPoint(THUMB_LEFT_CROP, tc.width, tc.height, UC_BOX.x0, UC_BOX.y0);
+      const searchBR = thumbPoint(THUMB_LEFT_CROP, tc.width, tc.height, UC_BOX.x1, UC_BOX.y1);
+      tcx.strokeStyle = 'rgba(100, 100, 100, 0.6)';
+      tcx.lineWidth = 1.5;
+      tcx.setLineDash([5, 4]);
+      tcx.strokeRect(searchTL.x, searchTL.y, searchBR.x - searchTL.x, searchBR.y - searchTL.y);
+      tcx.setLineDash([]);
+      // Tight box: the calibrated QR expected-position (see QR_EXPECTED_BOX
+      // above) — a best-guess marker, not a search boundary.
       const qrTL = thumbPoint(THUMB_LEFT_CROP, tc.width, tc.height, QR_EXPECTED_BOX.x0, QR_EXPECTED_BOX.y0);
       const qrBR = thumbPoint(THUMB_LEFT_CROP, tc.width, tc.height, QR_EXPECTED_BOX.x1, QR_EXPECTED_BOX.y1);
       tcx.strokeStyle = 'rgba(220, 38, 38, 0.8)';
@@ -1098,17 +1116,25 @@ async function startScan() {
       const tcx = tc.getContext('2d');
       tcx.drawImage(bubbleCanvas, cropX, 0, cropW, cropH, 0, 0, tc.width, tc.height);
       // Overlay each configured bubble's exact sampled position (alignment-
-      // corrected, matching what was actually measured) — green for the
-      // one bubble that resolved the section, red for every other bubble
-      // (including all of them when ambiguous), so a reviewer sees both
-      // where the algorithm looked AND what it concluded at a glance.
+      // corrected, matching what was actually measured). Circle color:
+      // green for the bubble that resolved the section; gray (not red) for
+      // every OTHER bubble when resolved, since the gallery row's own
+      // background color already carries the resolved/ambiguous signal —
+      // a non-picked bubble isn't alarming on its own. All red only when
+      // genuinely ambiguous (no single resolvedIdx), matching the row.
       tcx.lineWidth = 2;
       configData.sections.forEach((label, idx) => {
         const pos = BUBBLE_POSITIONS[idx];
         if (!pos) return;
         const center = thumbPoint(THUMB_RIGHT_CROP, tc.width, tc.height, pos.x + deltaX, pos.y + deltaY);
         const radiusPx = (BUBBLE_RADIUS_FRACTION / (THUMB_RIGHT_CROP.x1 - THUMB_RIGHT_CROP.x0)) * tc.width;
-        tcx.strokeStyle = idx === resolvedIdx ? 'rgba(22, 163, 74, 0.9)' : 'rgba(220, 38, 38, 0.8)';
+        if (idx === resolvedIdx) {
+          tcx.strokeStyle = 'rgba(22, 163, 74, 0.9)'; // green — the pick
+        } else if (resolvedIdx === null) {
+          tcx.strokeStyle = 'rgba(220, 38, 38, 0.8)'; // red — ambiguous, every bubble
+        } else {
+          tcx.strokeStyle = 'rgba(120, 120, 120, 0.7)'; // gray — resolved, just not this one
+        }
         tcx.beginPath();
         tcx.arc(center.x, center.y, radiusPx, 0, 2 * Math.PI);
         tcx.stroke();
@@ -1160,42 +1186,58 @@ function renderScanResults(totalPages, numStudents, thumbs, sectionThumbs) {
 
   // Review gallery — EVERY packet, resolved or not, so a confident-but-wrong
   // result (one bubble crossed threshold, but for the wrong reason) can
-  // still be caught by eye. This is separate from, and in addition to, the
-  // override panel below, which only shows packets that failed to resolve.
+  // still be caught by eye. Also where section overrides now happen
+  // directly, with its own Apply button — there's no separate "needs
+  // override" panel for sections anymore, since every packet already has
+  // its own dropdown here.
   if (configData.sections) {
     renderSectionReviewGallery(numStudents, sectionThumbs);
   }
 
-  // Override panel
+  // QR-page override panel (unrelated to sections — different problem,
+  // different UI, shown independently).
   const problems = [...new Set([...failed, ...unexpected])].sort((a,b)=>a-b);
-  if (problems.length > 0 || sectionProblems.length > 0) {
-    renderOverridePanel(problems, thumbs, sectionProblems, sectionThumbs);
-  } else {
+  if (problems.length > 0) {
+    renderOverridePanel(problems, thumbs);
+  }
+
+  // Auto-validate only when nothing needs a manual look from either
+  // panel. If either does, the user triggers validation from whichever
+  // panel(s) are showing — both buttons call the same runValidation().
+  if (problems.length === 0 && sectionProblems.length === 0) {
     runValidation();
   }
 }
 
 function renderSectionReviewGallery(numStudents, sectionThumbs) {
   const el = document.getElementById('section-review-gallery');
-  let html = `<details class="review-gallery">
-    <summary>Review all ${numStudents} student packets' section bubbles</summary>
-    <p style="font-size:0.78rem;color:var(--text-dim);margin-top:0.5rem">
-      Green circle = the bubble the app picked. Red circle(s) = bubbles it
-      didn't pick (or, if ambiguous, every bubble). A confident pick can
-      still be wrong — spot-check a few, especially if anything looks
-      borderline.</p>
+  let html = `<div class="review-gallery">
+    <h4 style="font-size:0.88rem;margin-bottom:0.25rem">
+      Review all ${numStudents} student packets' section bubbles</h4>
+    <p style="font-size:0.78rem;color:var(--text-dim);margin-top:0;margin-bottom:0.75rem">
+      Green row = resolved; red row = ambiguous, needs a choice below.
+      A resolved (green) row can still be wrong — spot-check a few,
+      especially anything that looks borderline — and just change its
+      dropdown if it is.</p>
     <div class="review-gallery-grid">`;
   for (let s = 0; s < numStudents; s++) {
     const sec = packetSections ? packetSections[s] : null;
-    const labelHtml = sec
-      ? `Student ${s+1}: <span class="ok">${sec}</span>`
-      : `Student ${s+1}: <span class="amb">AMBIGUOUS</span>`;
-    html += `<div class="review-item">
-      <div class="label">${labelHtml}</div>
+    const rowClass = sec ? 'review-row-ok' : 'review-row-amb';
+    html += `<div class="review-item ${rowClass}" data-student="${s}">
       <div class="thumb-wrap" id="review-thumb-${s}"></div>
+      <div class="label">Student ${s+1}</div>
+      <select class="override-select" id="review-select-${s}" onchange="applySectionOverride(${s}, this.value)">
+        <option value="">— select section —</option>
+        ${configData.sections.map(opt => `<option value="${opt}"${opt===sec?' selected':''}>${opt}</option>`).join('')}
+      </select>
     </div>`;
   }
-  html += `</div></details>`;
+  html += `</div>
+    <div class="spacer row">
+      <button class="btn btn-primary" onclick="applyAllOverrides()">Apply overrides &amp; validate</button>
+      <button class="btn" onclick="runValidation()">Validate as-is</button>
+    </div>
+  </div>`;
   el.innerHTML = html;
   el.style.display = 'block';
 
@@ -1209,51 +1251,26 @@ function renderSectionReviewGallery(numStudents, sectionThumbs) {
   }
 }
 
-function renderOverridePanel(problems, thumbs, sectionProblems, sectionThumbs) {
+function renderOverridePanel(problems, thumbs) {
   const op = document.getElementById('override-panel');
   let html = `<div class="override-panel">`;
 
-  if (problems.length > 0) {
-    html += `<h4>Manual override required — ${problems.length} page(s) need assignment</h4>`;
-    problems.forEach(i => {
-      const detected = pageAssignments[i];
-      html += `<div class="override-item" data-page="${i}">
-        <div class="thumb-wrap" id="thumb-${i}"></div>
-        <div class="override-meta">
-          <div class="pg">Page ${i+1}</div>
-          <div class="detected">${detected ? `Unknown ID: "${detected}"` : 'QR not detected'}</div>
-        </div>
-        <select class="override-select" id="override-${i}" onchange="applyOverride(${i}, this.value)">
-          <option value="">— select correct ID —</option>
-          ${configData.uniqueIds.map(id => `<option value="${id}"${detected===id?' selected':''}>${id}</option>`).join('')}
-          <option value="__skip__">Skip this page (exclude)</option>
-        </select>
-      </div>`;
-    });
-  }
-
-  if (sectionProblems && sectionProblems.length > 0) {
-    const packetSize = configData.sequence.length;
-    html += `<h4 style="margin-top:${problems.length ? '1.25rem' : '0'}">
-      Section override required — ${sectionProblems.length} packet(s) have no clear section</h4>
-      <p style="font-size:0.8rem;color:var(--text-dim);margin-top:-6px">
-        A section is required for every packet once <code>sections</code> is configured —
-        there's no "skip" option here, unlike a QR override above.</p>`;
-    sectionProblems.forEach(s => {
-      const pageIndex = s * packetSize; // packet's first page, 0-based
-      html += `<div class="override-item" data-student="${s}">
-        <div class="thumb-wrap" id="sthumb-${s}"></div>
-        <div class="override-meta">
-          <div class="pg">Student ${s+1} (page ${pageIndex+1})</div>
-          <div class="detected">No section detected or ambiguous</div>
-        </div>
-        <select class="override-select" id="soverride-${s}" onchange="applySectionOverride(${s}, this.value)">
-          <option value="">— select section —</option>
-          ${configData.sections.map(sec => `<option value="${sec}">${sec}</option>`).join('')}
-        </select>
-      </div>`;
-    });
-  }
+  html += `<h4>Manual override required — ${problems.length} page(s) need assignment</h4>`;
+  problems.forEach(i => {
+    const detected = pageAssignments[i];
+    html += `<div class="override-item" data-page="${i}">
+      <div class="thumb-wrap" id="thumb-${i}"></div>
+      <div class="override-meta">
+        <div class="pg">Page ${i+1}</div>
+        <div class="detected">${detected ? `Unknown ID: "${detected}"` : 'QR not detected'}</div>
+      </div>
+      <select class="override-select" id="override-${i}" onchange="applyOverride(${i}, this.value)">
+        <option value="">— select correct ID —</option>
+        ${configData.uniqueIds.map(id => `<option value="${id}"${detected===id?' selected':''}>${id}</option>`).join('')}
+        <option value="__skip__">Skip this page (exclude)</option>
+      </select>
+    </div>`;
+  });
 
   html += `<div class="spacer row">
     <button class="btn btn-primary" onclick="applyAllOverrides()">Apply overrides &amp; validate</button>
@@ -1272,16 +1289,6 @@ function renderOverridePanel(problems, thumbs, sectionProblems, sectionThumbs) {
       wrap.innerHTML = `<span style="font-size:0.7rem;color:var(--text-dim)">pg ${i+1}</span>`;
     }
   });
-  if (sectionProblems) {
-    sectionProblems.forEach(s => {
-      const wrap = document.getElementById(`sthumb-${s}`);
-      if (sectionThumbs && sectionThumbs[s]) {
-        wrap.innerHTML = `<img src="${sectionThumbs[s]}" alt="Student ${s+1} section bubbles">`;
-      } else {
-        wrap.innerHTML = `<span style="font-size:0.7rem;color:var(--text-dim)">student ${s+1}</span>`;
-      }
-    });
-  }
 }
 
 function applyOverride(pageIdx, val) {

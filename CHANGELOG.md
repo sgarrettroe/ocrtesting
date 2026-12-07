@@ -310,6 +310,9 @@ a breaking change bumps the minor version).
   outside the tight thumbnail crop, landing awkwardly through unrelated
   text rather than bracketing the QR.
 
+- **Fine-tuned `THUMB_RIGHT_CROP`'s vertical position** (`y0: 0.035, y1: 0.115`,
+  up from `0.025`/`0.105`) for a better-centered thumbnail crop.
+
 ## [0.14.0] - 2026-09-23
 
 ### Added

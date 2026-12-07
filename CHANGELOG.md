@@ -150,6 +150,15 @@ a breaking change bumps the minor version).
   written generically and needed no change. `y0` now actually shifts
   the crop window, set to `0.025`.
 
+- **Flattened per-section zip output — section in the filename, not a
+  folder.** Real multi-session usage showed the per-section folder
+  colliding every time multiple scan sessions' zips were unzipped into
+  the same destination (each session scans one section already, so
+  every zip had the same folder name), forcing a manual merge step
+  after every unzip. Files are already uniquely named (assessment ID +
+  original scan filename); the section is now prefixed onto that name
+  instead, with no folder to ever collide.
+
 - **Shrunk the override-panel thumbnails back down for readability**,
   now that the alignment fixes above mean the overlays no longer need
   as much margin to look trustworthy. At a fixed display width, less

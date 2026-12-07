@@ -84,10 +84,47 @@ In KF format, e.g., Physical Chemistry,
 
 
 
+Flattening downloaded zips
+---------------------------
+
+Each scan session downloads its own ZIP. If you're collecting many scan
+sessions into one destination folder — one ZIP per class meeting, say,
+all landing in the same per-section folder — double-clicking a ZIP in
+Finder still wraps its contents in a new folder named after the ZIP.
+That's a macOS Archive Utility behavior, not something the ZIP's own
+contents control, so it happens no matter how the app itself names
+things inside the archive. Unzipping several sessions' worth this way
+means dragging files out of several ZIP-named folders by hand, every
+time.
+
+The ``unzip_all_flat.command`` script below solves this: place it once at
+the top of your scan collection folder, then double-click it any time
+you've added new ZIPs anywhere in the tree beneath it. It recursively
+finds every ``*_split.zip`` and extracts each one flat, directly into
+whichever folder it's already sitting in — no wrapper folder, no manual
+merging.
+
+To use it:
+
+1. Download the script below (rename it to end in ``.command`` if your
+   browser saves it with a ``.txt`` extension) and move it to the
+   top-level folder of your scan collection — the one containing your
+   per-section subfolders.
+2. Make it executable — only needed once, the first time:
+
+   .. code-block:: console
+
+       chmod +x unzip_all_flat.command
+
+3. Double-click it whenever you've added new ZIPs. A Terminal window
+   briefly shows progress; press any key to close it when done.
+
 Related resources
 -----------------
 
 - :download:`Example configuration (YAML) <_extra/splitter/examples/assessments_2026-04-27.yaml>`
 - :download:`LaTeX template with embedded QR codes <_extra/splitter/examples/qrcode_assessment_template.tex>`
+- :download:`unzip_all_flat.command <_extra/splitter/utilities/unzip_all_flat.command>` — flattens
+  downloaded ZIPs recursively; see `Flattening downloaded zips`_ above
 
 See the source in the repository at ``docs/source/_extra/splitter/``.

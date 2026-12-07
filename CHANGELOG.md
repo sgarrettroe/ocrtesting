@@ -150,6 +150,13 @@ a breaking change bumps the minor version).
   written generically and needed no change. `y0` now actually shifts
   the crop window, set to `0.025`.
 
+- **Added and documented `unzip_all_flat.command`**, a double-click
+  Finder utility that recursively flattens every `*_split.zip` under a
+  folder directly into wherever it's already sitting — working around
+  macOS Archive Utility's own wrapper-folder behavior, which the app's
+  flat-filename fix (below) doesn't control. Linked from a new
+  "Flattening downloaded zips" section in the splitter docs.
+
 - **Flattened per-section zip output — section in the filename, not a
   folder.** Real multi-session usage showed the per-section folder
   colliding every time multiple scan sessions' zips were unzipped into

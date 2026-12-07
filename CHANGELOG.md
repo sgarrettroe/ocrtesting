@@ -9,6 +9,8 @@ a breaking change bumps the minor version).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-06
+
 ### Added
 - **Added `5.1a_template.tex`, the first assessment-template with class
   section bubbles (Phase 1 of the section-splitting feature).** A

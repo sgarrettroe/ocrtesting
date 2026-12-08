@@ -623,6 +623,8 @@ function clearAll() {
   pdfZone.style.opacity = '0.5';
   pdfZone.style.pointerEvents = 'none';
   document.getElementById('file-pdf').value = '';
+  document.getElementById('pdf-info').innerHTML = '';
+  document.getElementById('pdf-info').style.display = 'none';
 
   clearDownstreamUI();
   document.getElementById('debug-mode-toggle').checked = false;
@@ -633,6 +635,28 @@ function clearAll() {
     document.getElementById(`sn${n}`).textContent = n;
   });
   document.getElementById('step1').classList.add('active');
+}
+
+// Describes a page-count mismatch in terms of actual extra/missing
+// pages via modulo arithmetic, rather than just stating the two
+// numbers aren't divisible and leaving the user to work out why. Both
+// framings are given since either could be the real mistake (a
+// duplicate page vs a missing one) and page count alone can't tell
+// which — the user's own knowledge of how many students they scanned
+// is what actually resolves the ambiguity.
+function describePageCountMismatch(totalPages, packetSize) {
+  const lowerPackets = Math.floor(totalPages / packetSize);
+  const nearestLower = lowerPackets * packetSize;
+  const extra = totalPages - nearestLower;
+  const upperPackets = lowerPackets + 1;
+  const nearestUpper = upperPackets * packetSize;
+  const missing = nearestUpper - totalPages;
+  const missingPart = `${missing} page${missing === 1 ? '' : 's'} short of ${upperPackets} complete packet${upperPackets === 1 ? '' : 's'} (${nearestUpper} pages)`;
+  if (lowerPackets === 0) {
+    return `That's ${missingPart}.`; // "extra beyond 0 packets" isn't meaningful
+  }
+  const extraPart = `${extra} extra page${extra === 1 ? '' : 's'} beyond ${lowerPackets} complete packet${lowerPackets === 1 ? '' : 's'} (${nearestLower} pages)`;
+  return `That's ${extraPart}, or ${missingPart}.`;
 }
 
 function loadPDF(file) {
@@ -683,8 +707,8 @@ function loadPDF(file) {
       if (totalPages % packetSize !== 0) {
         el.innerHTML = `<div class="alert alert-error" style="margin-top:0.75rem">
           <strong>Page count error:</strong> ${file.name} has ${totalPages} pages but the packet
-          size is ${packetSize}. ${totalPages} is not divisible by ${packetSize} — check the PDF
-          (a missing or extra page?) before scanning.
+          size is ${packetSize}. ${describePageCountMismatch(totalPages, packetSize)}
+          Check the PDF for a missing or duplicate page before scanning.
         </div>`;
         el.style.display = 'block';
         document.getElementById('btn-scan').disabled = true;
@@ -753,7 +777,7 @@ async function startScan() {
     document.getElementById('scan-results').innerHTML = `
       <div class="alert alert-error">
         <strong>Page count error:</strong> PDF has ${totalPages} pages but the packet size is ${packetSize}.
-        ${totalPages} is not divisible by ${packetSize}. Please check the PDF and try again.
+        ${describePageCountMismatch(totalPages, packetSize)} Please check the PDF and try again.
       </div>`;
     document.getElementById('scan-results').style.display = 'block';
     document.getElementById('btn-scan').disabled = false;

@@ -19,6 +19,15 @@ a breaking change bumps the minor version).
   reload.
 
 ### Fixed
+- **"Clear / Start Over" now also clears the PDF upload status
+  message** — it cleared every other status area but this one was
+  missed.
+- **Page-count mismatch message now states the actual number of extra
+  or missing pages** (via modulo arithmetic) instead of just saying
+  the two numbers aren't divisible — e.g. "2 extra pages beyond 2
+  complete packets, or 12 pages short of 3 complete packets," since
+  the tool can't know which actually happened, only the user's own
+  count of students can resolve that.
 - **Fixed the real root cause of PDF drag-drop/browse doing nothing at
   all** (the previous fix addressed a related but different gap, not
   this one — confirmed via the actual browser console trace).

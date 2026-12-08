@@ -19,6 +19,15 @@ a breaking change bumps the minor version).
   reload.
 
 ### Fixed
+- **Fixed the real root cause of PDF drag-drop/browse doing nothing at
+  all** (the previous fix addressed a related but different gap, not
+  this one — confirmed via the actual browser console trace).
+  `clearDownstreamUI` wiped `scan-progress`'s `innerHTML`, which
+  destroyed its real child `scan-log` permanently; the very next line
+  then crashed trying to use that now-nonexistent element, before
+  `loadPDF` ever got far enough to read the file. `scan-progress` is
+  now only hidden, never wiped — it's a static container, not a
+  regenerated one.
 - **Fixed a real silent-failure bug: PDF drag-drop/browse could do
   nothing at all, with no error shown.** `configData.sequence.length`
   was read before any try/catch inside an `async` upload handler; if

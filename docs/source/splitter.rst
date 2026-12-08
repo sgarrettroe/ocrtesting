@@ -29,6 +29,8 @@ bottom-right) encoding the assessment ID. The workflow is:
    then drop in the scanned PDF
 4. Review any pages flagged for manual override, then download the split
    PDFs as a ZIP
+5. Upload the split PDFs to Gradescope to the appropriate assignment by
+   title and version.
 
 Example configuration file
 --------------------------
@@ -39,30 +41,25 @@ Note, no leading 'A'. Just the number of the Knowledge
 Focus, which may have a dot for Unit.KF format, e.g., 5.1. Just numbering,
 e.g., 1, also works.)
 
-.. warning::
-
-    Need to test if the letters should be included or not!
-    This hasn't been re-verified recently.
-
 In Unit.KF format, e.g., General Chemistry,
 
 .. code-block:: yaml
 
     assessment_list:
-          - '5.1'  # two page assessment (front/back)
-          - '5.1'
-          - '1.1'  # the rest are one pagers
-          - '1.2'
-          - '1.3'
-          - '2.1'
-          - '2.2'
-          - '2.3'
-          - '3.1'
-          - '3.2'
-          - '3.3'
-          - '4.1'
-          - '4.2'
-          - '4.3'
+      - 'Assessment 5.1a'
+      - 'Assessment 5.1a'
+      - 'Assessment 1.1c'
+      - 'Assessment 1.2c'
+      - 'Assessment 1.3c'
+      - 'Assessment 2.1c'
+      - 'Assessment 2.2c'
+      - 'Assessment 2.3c'
+      - 'Assessment 3.1c'
+      - 'Assessment 3.2c'
+      - 'Assessment 3.3c'
+      - 'Assessment 4.1c'
+      - 'Assessment 4.2c'
+      - 'Assessment 4.3b'
 
 In KF format, e.g., Physical Chemistry,
 
@@ -87,9 +84,9 @@ In KF format, e.g., Physical Chemistry,
 Flattening downloaded zips
 ---------------------------
 
-Each scan session downloads its own ZIP. If you're collecting many scan
-sessions into one destination folder — one ZIP per class meeting, say,
-all landing in the same per-section folder — double-clicking a ZIP in
+Each scan downloads its own ZIP. If you're collecting many scans
+into one destination folder, e.g., many scan batches for the final
+assessment retakes, double-clicking a ZIP in
 Finder still wraps its contents in a new folder named after the ZIP.
 That's a macOS Archive Utility behavior, not something the ZIP's own
 contents control, so it happens no matter how the app itself names
@@ -98,7 +95,8 @@ means dragging files out of several ZIP-named folders by hand, every
 time.
 
 The ``unzip_all_flat.command`` script below solves this: place it once at
-the top of your scan collection folder, then double-click it any time
+the top of your scan collection folder, e.g., `Scans/`.
+Then, double-click it any time
 you've added new ZIPs anywhere in the tree beneath it. It recursively
 finds every ``*_split.zip`` and extracts each one flat, directly into
 whichever folder it's already sitting in — no wrapper folder, no manual
@@ -122,7 +120,8 @@ To use it:
 Related resources
 -----------------
 
-- :download:`Example configuration (YAML) <_extra/splitter/examples/assessments_2026-04-27.yaml>`
+- :download:`Example configuration (YAML) sections <_extra/splitter/examples/assessments_config_sections.yaml>`
+- :download:`Example configuration (YAML) w/o sections <_extra/splitter/examples/assessments_config_no_sections.yaml>`
 - :download:`LaTeX template with embedded QR codes <_extra/splitter/examples/qrcode_assessment_template.tex>`
 - :download:`unzip_all_flat.command <_extra/splitter/utilities/unzip_all_flat.command>` — flattens
   downloaded ZIPs recursively; see `Flattening downloaded zips`_ above

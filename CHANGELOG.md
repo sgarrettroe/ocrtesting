@@ -9,6 +9,9 @@ a breaking change bumps the minor version).
 
 ## [Unreleased]
 
+### Added
+- **Improved documention** of the splitter process and config files.
+
 ## [0.15.0] - 2026-12-06
 
 ### Added

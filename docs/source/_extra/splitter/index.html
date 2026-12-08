@@ -626,46 +626,72 @@ function loadPDF(file) {
   pdfFileName = file.name.replace(/\.pdf$/i, '');
   const reader = new FileReader();
   reader.onload = async e => {
-    pdfBytes = e.target.result; // keep as ArrayBuffer — pdf.js requires it
     const el = document.getElementById('pdf-info');
-
-    // Page-count check moved here from startScan() — catching a wrong
-    // page count (a scanning mistake: a missing/extra page, or the
-    // wrong PDF entirely) immediately on upload means the user finds
-    // out before clicking Scan and waiting on it, not after.
-    const packetSize = configData.sequence.length;
-    let totalPages;
+    // Whole handler wrapped in try/catch — previously only the PDFLib
+    // call itself was guarded, and configData.sequence.length (read
+    // before that point) could throw completely unguarded if configData
+    // were ever null (e.g. a PDF dropped with no config loaded yet, or
+    // after Clear / Start Over). An uncaught throw inside an async
+    // function assigned directly to reader.onload becomes an unhandled
+    // promise rejection — invisible unless someone happens to check the
+    // console — which is a real silent-failure bug: no error, no UI
+    // update, nothing. This wrapper makes any future unexpected error
+    // here surface as a visible message instead of silently vanishing.
     try {
-      const doc = await PDFLib.PDFDocument.load(pdfBytes.slice(0));
-      totalPages = doc.getPageCount();
+      pdfBytes = e.target.result; // keep as ArrayBuffer — pdf.js requires it
+
+      if (!configData) {
+        el.innerHTML = `<div class="alert alert-error" style="margin-top:0.75rem">
+          <strong>No configuration loaded.</strong> Upload a YAML config file in step 1 first.
+        </div>`;
+        el.style.display = 'block';
+        return;
+      }
+
+      // Page-count check moved here from startScan() — catching a wrong
+      // page count (a scanning mistake: a missing/extra page, or the
+      // wrong PDF entirely) immediately on upload means the user finds
+      // out before clicking Scan and waiting on it, not after.
+      const packetSize = configData.sequence.length;
+      let totalPages;
+      try {
+        const doc = await PDFLib.PDFDocument.load(pdfBytes.slice(0));
+        totalPages = doc.getPageCount();
+      } catch (err) {
+        el.innerHTML = `<div class="alert alert-error" style="margin-top:0.75rem">
+          <strong>Could not open ${file.name}:</strong> ${err.message}
+        </div>`;
+        el.style.display = 'block';
+        document.getElementById('btn-scan').disabled = true;
+        return;
+      }
+
+      if (totalPages % packetSize !== 0) {
+        el.innerHTML = `<div class="alert alert-error" style="margin-top:0.75rem">
+          <strong>Page count error:</strong> ${file.name} has ${totalPages} pages but the packet
+          size is ${packetSize}. ${totalPages} is not divisible by ${packetSize} — check the PDF
+          (a missing or extra page?) before scanning.
+        </div>`;
+        el.style.display = 'block';
+        document.getElementById('btn-scan').disabled = true;
+        return;
+      }
+
+      el.innerHTML = `<div class="alert alert-info" style="margin-top:0.75rem">
+        <strong>${file.name}</strong> loaded (${(file.size/1024/1024).toFixed(1)} MB,
+        ${totalPages} pages → ${totalPages/packetSize} student packets). Ready to scan.
+      </div>`;
+      el.style.display = 'block';
+      setStepDone(2);
+      document.getElementById('step3').classList.add('active');
+      document.getElementById('btn-scan').disabled = false;
     } catch (err) {
       el.innerHTML = `<div class="alert alert-error" style="margin-top:0.75rem">
-        <strong>Could not open ${file.name}:</strong> ${err.message}
+        <strong>Unexpected error loading ${file.name}:</strong> ${err.message}
       </div>`;
       el.style.display = 'block';
       document.getElementById('btn-scan').disabled = true;
-      return;
     }
-
-    if (totalPages % packetSize !== 0) {
-      el.innerHTML = `<div class="alert alert-error" style="margin-top:0.75rem">
-        <strong>Page count error:</strong> ${file.name} has ${totalPages} pages but the packet
-        size is ${packetSize}. ${totalPages} is not divisible by ${packetSize} — check the PDF
-        (a missing or extra page?) before scanning.
-      </div>`;
-      el.style.display = 'block';
-      document.getElementById('btn-scan').disabled = true;
-      return;
-    }
-
-    el.innerHTML = `<div class="alert alert-info" style="margin-top:0.75rem">
-      <strong>${file.name}</strong> loaded (${(file.size/1024/1024).toFixed(1)} MB,
-      ${totalPages} pages → ${totalPages/packetSize} student packets). Ready to scan.
-    </div>`;
-    el.style.display = 'block';
-    setStepDone(2);
-    document.getElementById('step3').classList.add('active');
-    document.getElementById('btn-scan').disabled = false;
   };
   reader.readAsArrayBuffer(file);
 }

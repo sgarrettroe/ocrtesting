@@ -18,6 +18,15 @@ a breaking change bumps the minor version).
   entire wizard back to its initial state without needing a page
   reload.
 
+### Fixed
+- **Fixed a real silent-failure bug: PDF drag-drop/browse could do
+  nothing at all, with no error shown.** `configData.sequence.length`
+  was read before any try/catch inside an `async` upload handler; if
+  `configData` was ever `null` (no config loaded yet, or after Clear/
+  Start Over), this threw as an invisible unhandled promise rejection.
+  Now shows a clear message instead, and the whole handler is wrapped
+  so any future unexpected error surfaces visibly rather than silently.
+
 ### Changed
 - **Dropping a new PDF now clears all previous scan/validation/
   download results** instead of leaving them on screen, where they

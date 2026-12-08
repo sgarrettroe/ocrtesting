@@ -37,9 +37,8 @@ Example configuration file
 
 Configuration files are in `yaml`, one variable `assessment_list` set
 to an array (dashes are convenient but not required, [ ... ] would work, too).
-Note, no leading 'A'. Just the number of the Knowledge
-Focus, which may have a dot for Unit.KF format, e.g., 5.1. Just numbering,
-e.g., 1, also works.)
+The format is the `@{display_name}` content of the latex template string.
+This is set in the `versions.toml` file for the assessment.
 
 In Unit.KF format, e.g., General Chemistry,
 

@@ -245,7 +245,9 @@
   }
   .review-item .label { min-width: 90px; font-size: 0.82rem; font-weight: 600; }
   .review-item .label .pg-ref { font-size: 0.72rem; font-weight: 400; color: var(--text-dim); }
-  .review-item .override-select { min-width: 160px; }
+  .radio-group { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+  .radio-label { display: flex; align-items: center; gap: 0.3rem; font-size: 0.85rem; cursor: pointer; white-space: nowrap; }
+  .radio-label input[type="radio"] { cursor: pointer; }
   .review-row-ok {
     background: var(--accent-light);
     border-color: var(--accent-border);
@@ -327,6 +329,7 @@
         </svg>
         Read the documentation
       </a>
+      <button class="btn" style="margin-left:0.75rem" onclick="clearAll()">⟲ Clear / Start Over</button>
     </div>
   </header>
 
@@ -561,7 +564,65 @@ function enableStep2() {
   setupDrop('drop-pdf', 'file-pdf', '.pdf', loadPDF);
 }
 
+// Hides and empties every downstream status/result area — scanning,
+// override, validation, debug, download. Called whenever a new PDF is
+// dropped, since dropping a replacement PDF without this left the
+// previous PDF's results on screen, which could easily be mistaken for
+// results belonging to the new file.
+function clearDownstreamUI() {
+  const ids = [
+    'scan-progress', 'scan-results', 'override-panel',
+    'section-review-gallery', 'validation-results', 'debug-captures',
+    'download-status',
+  ];
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    el.innerHTML = '';
+    el.style.display = 'none';
+  });
+  document.getElementById('scan-log').innerHTML = '';
+  document.getElementById('btn-scan').disabled = true;
+  document.getElementById('btn-download').disabled = true;
+  scanDone = false;
+  validationPassed = false;
+}
+
+// Full reset — back to the state of a freshly-loaded page, without an
+// actual reload. Resets every state variable, re-locks step 2's drop
+// zone (loadConfig's success path is what unlocks it), clears every
+// step's visual content, and resets each step's active/done styling
+// and number badge back to its initial, un-done look.
+function clearAll() {
+  configData = null;
+  pdfBytes = null;
+  pdfFileName = '';
+  pageAssignments = [];
+  packetSections = null;
+  scanDone = false;
+  validationPassed = false;
+
+  document.getElementById('config-preview').innerHTML = '';
+  document.getElementById('config-preview').style.display = 'none';
+  document.getElementById('file-config').value = '';
+
+  const pdfZone = document.getElementById('drop-pdf');
+  pdfZone.style.opacity = '0.5';
+  pdfZone.style.pointerEvents = 'none';
+  document.getElementById('file-pdf').value = '';
+
+  clearDownstreamUI();
+  document.getElementById('debug-mode-toggle').checked = false;
+
+  [1, 2, 3, 4].forEach(n => {
+    const step = document.getElementById(`step${n}`);
+    step.classList.remove('active', 'done', 'error');
+    document.getElementById(`sn${n}`).textContent = n;
+  });
+  document.getElementById('step1').classList.add('active');
+}
+
 function loadPDF(file) {
+  clearDownstreamUI();
   pdfFileName = file.name.replace(/\.pdf$/i, '');
   const reader = new FileReader();
   reader.onload = async e => {
@@ -1488,21 +1549,29 @@ function renderSectionReviewGallery(numStudents, sectionThumbs) {
     <p style="font-size:0.78rem;color:var(--text-dim);margin-top:0;margin-bottom:0.75rem">
       Green row = resolved; red row = ambiguous, needs a choice below.
       A resolved (green) row can still be wrong — spot-check a few,
-      especially anything that looks borderline — and just change its
-      dropdown if it is.</p>
+      especially anything that looks borderline — and just pick a
+      different section if it is.</p>
     <div class="review-gallery-grid">`;
   const packetSize = configData.sequence.length;
   for (let s = 0; s < numStudents; s++) {
     const sec = packetSections ? packetSections[s] : null;
     const rowClass = sec ? 'review-row-ok' : 'review-row-amb';
     const pageIndex = s * packetSize; // 0-based absolute page index of this packet's page 1
+    // Radio buttons, not a dropdown — one click to change a selection
+    // instead of two (open the dropdown, then pick an option).
+    const radiosHtml = configData.sections.map((opt, idx) => {
+      const radioId = `review-radio-${s}-${idx}`;
+      const checked = opt === sec ? ' checked' : '';
+      return `<label class="radio-label" for="${radioId}">
+        <input type="radio" name="review-section-${s}" id="${radioId}" value="${opt}"${checked}
+               onchange="applySectionOverride(${s}, this.value)">
+        ${opt}
+      </label>`;
+    }).join('');
     html += `<div class="review-item ${rowClass}" data-student="${s}">
       <div class="thumb-wrap" id="review-thumb-${s}"></div>
       <div class="label">Student ${s+1}<br><span class="pg-ref">page ${pageIndex+1}</span></div>
-      <select class="override-select" id="review-select-${s}" onchange="applySectionOverride(${s}, this.value)">
-        <option value="">— select section —</option>
-        ${configData.sections.map(opt => `<option value="${opt}"${opt===sec?' selected':''}>${opt}</option>`).join('')}
-      </select>
+      <div class="radio-group">${radiosHtml}</div>
     </div>`;
   }
   html += `</div>
@@ -1786,9 +1855,10 @@ async function doDownload() {
     }
 
     const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-    saveAs(blob, `${pdfFileName}_split.zip`);
+    const outZipName = `${pdfFileName}_split.zip`;
+    saveAs(blob, outZipName);
 
-    statusEl.innerHTML = '<div class="alert alert-success"><strong>Download complete!</strong> ZIP file saved.</div>';
+    statusEl.innerHTML = `<div class="alert alert-success"><strong>Download complete!</strong> Saved as <strong>${outZipName}</strong>.</div>`;
     setStepDone(4);
   } catch (err) {
     statusEl.innerHTML = `<div class="alert alert-error"><strong>Error during PDF splitting:</strong> ${err.message}</div>`;

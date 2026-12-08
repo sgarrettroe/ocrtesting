@@ -11,6 +11,23 @@ a breaking change bumps the minor version).
 
 ### Added
 - **Improved documentation** of the splitter process and config files.
+- **Page-count check moved to upload time** instead of waiting until
+  Scan is clicked — catches a wrong page count (missing/extra page, or
+  the wrong PDF) immediately.
+- **Added a persistent "Clear / Start Over" button** that resets the
+  entire wizard back to its initial state without needing a page
+  reload.
+
+### Changed
+- **Dropping a new PDF now clears all previous scan/validation/
+  download results** instead of leaving them on screen, where they
+  could be mistaken for results belonging to the new file.
+- **Download completion message now includes the actual filename**
+  instead of a generic "ZIP file saved."
+- **Section selection in the review gallery is now radio buttons
+  instead of a dropdown** — one click instead of two. The QR-page
+  override panel's dropdown is unchanged, since it has many possible
+  values where a dropdown remains the right control.
 
 ## [0.15.0] - 2026-12-06
 

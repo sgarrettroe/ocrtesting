@@ -18,6 +18,18 @@ a breaking change bumps the minor version).
   entire wizard back to its initial state without needing a page
   reload.
 
+### Added
+- **Validation for duplicate assessment IDs after normalization** —
+  the analogous check already existed for `sections`; a capitalization
+  or whitespace typo in `assessment_list` (e.g. `"Assessment 5.1a"` vs
+  `"assessment 5.1a"`) would otherwise silently collide, with QR
+  matches for that ID always routing to whichever entry was processed
+  last.
+- **`"__skip__"` is now rejected as a section label** — it's the
+  internal sentinel for an excluded QR page, a different namespace
+  from section labels that doesn't actually collide with anything
+  functionally, but allowing it produces a confusing output filename.
+
 ### Fixed
 - **"Clear / Start Over" now also clears the PDF upload status
   message** — it cleared every other status area but this one was

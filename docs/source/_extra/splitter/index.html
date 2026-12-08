@@ -489,6 +489,28 @@ function loadConfig(file) {
       const normToDisplay = {};
       uniqueIds.forEach(id => { normToDisplay[normalizeId(id)] = id; });
 
+      // Two assessment_list entries that normalize to the same value (e.g.
+      // "Assessment 5.1a" vs "assessment 5.1a" — a capitalization typo)
+      // would silently collide in normToDisplay above: the second one
+      // overwrites the first's mapping, so any QR decode matching that
+      // normalized value always resolves to whichever entry happened to
+      // be processed last — yet BOTH still appear as separate expected
+      // entries in pageCounts/validation, since those are built from the
+      // un-normalized sequence. The result: one of the two intended
+      // assessments can never receive its pages via QR matching, with no
+      // indication why, and a confusing validation mismatch on both
+      // sides. Same protective check already exists for `sections`
+      // below; this is the analogous gap for assessment_list.
+      const seenNormIds = new Set();
+      for (const id of uniqueIds) {
+        const n = normalizeId(id);
+        if (seenNormIds.has(n)) {
+          throw new Error(`Duplicate assessment ID (after normalization): "${id}" — ` +
+            `check for a capitalization or whitespace difference from another entry in assessment_list.`);
+        }
+        seenNormIds.add(n);
+      }
+
       // Optional `sections` key turns on class-section splitting. Its mere
       // presence is the sole toggle: absent (or null) → sections stays null
       // and every downstream step behaves exactly as it does today, with
@@ -504,6 +526,17 @@ function loadConfig(file) {
         sections = raw.sections.map(s => String(s).trim());
         if (sections.some(s => s.length === 0)) {
           throw new Error('"sections" entries cannot be empty strings');
+        }
+        // '__skip__' is the internal sentinel for an excluded QR page
+        // (pageAssignments), a completely different namespace from section
+        // labels (packetSections) — confirmed no code ever compares the two
+        // against each other, so this wouldn't actually crash or corrupt
+        // anything. Blocked anyway, proactively, since it's a confusing
+        // name to allow: the output would end up with a section literally
+        // named "__skip__", indistinguishable at a glance from an
+        // internal detail that was never meant to be user-facing.
+        if (sections.some(s => s === '__skip__')) {
+          throw new Error('"__skip__" cannot be used as a section label — it is reserved internally.');
         }
         const seenNorm = new Set();
         for (const s of sections) {

@@ -9,6 +9,8 @@ a breaking change bumps the minor version).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-07
+
 ### Added
 - **Improved documentation** of the splitter process and config files.
 - **Page-count check moved to upload time** instead of waiting until

@@ -19,6 +19,13 @@ a breaking change bumps the minor version).
   reload.
 
 ### Added
+- **Rewrote `README.md`** with an accurate project description, real
+  workflow, repository layout, and local docs-build instructions
+  (cross-checked against the actual CI workflow). Previously just two
+  links followed by exploratory notes from an earlier, superseded
+  OCR approach — nothing describing the current QR-code-based
+  splitter. Those earlier notes are preserved under a "Historical
+  notes" heading rather than deleted.
 - **Validation for duplicate assessment IDs after normalization** —
   the analogous check already existed for `sections`; a capitalization
   or whitespace typo in `assessment_list` (e.g. `"Assessment 5.1a"` vs
